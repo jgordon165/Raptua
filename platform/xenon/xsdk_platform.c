@@ -75,6 +75,8 @@ int xp_init(void)
     for (y = 0; y < tv_h; ++y)
         for (x = 0; x < tv_w; ++x) tile_index[y * tv_w + x] = xsdk_tiled_2d(x, y, tv_w, 2) >> 2;
     xsdk_log_write("display %ux%u", (unsigned)tv_w, (unsigned)tv_h);
+    /* What Quit will do, and where Aurora is, found now (xenon_dashboard.c). */
+    xp_exit_prepare();
     return 0;
 }
 
@@ -344,6 +346,78 @@ void xp_audio_stop_feeder(void)
 
 void xp_log(const char *msg) { xsdk_log_write("%s", msg); }
 
+/* ---- folders by kernel path (finding Aurora, xenon_dashboard.c) -------------
+ * Straight to the kernel: the C library's paths lose the "\" a drive's top
+ * needs ("\Device\Mass0\"), so opendir can't list one. */
+static NTSTATUS open_dir(const char *path, HANDLE *h)
+{
+    ANSI_STRING name;
+    OBJECT_ATTRIBUTES attributes = { 0 };
+    IO_STATUS_BLOCK io;
+    size_t n = strlen(path);
+    name.length = (uint16_t)n;
+    name.maximum_length = (uint16_t)(n + 1);
+    name.pointer = path;
+    attributes.root_directory = 0;
+    attributes.name = &name;
+    return NtCreateFile(h, GENERIC_READ | SYNCHRONIZE, &attributes, &io, NULL, FILE_ATTRIBUTE_NORMAL,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN,
+                        FILE_SYNCHRONOUS_IO_NONALERT | FILE_DIRECTORY_FILE);
+}
+
+int xp_list_dir(const char *kernel_dir, char names[][64], int max)
+{
+    static const ANSI_STRING all = { 1, 2, "*" };
+    char path[520];
+    uint64_t buffer[(sizeof(FILE_DIRECTORY_INFORMATION) + 256 + 7) / 8];
+    HANDLE h;
+    NTSTATUS st;
+    int count = 0, restart = 1, guard = 0;
+    /* With the "\" first (a drive's top needs it), then without. */
+    snprintf(path, sizeof path, "%s\\", kernel_dir);
+    st = open_dir(path, &h);
+    if (!NT_SUCCESS(st)) st = open_dir(kernel_dir, &h);
+    if (!NT_SUCCESS(st)) return -1;
+    while (count < max && guard++ < 1024) {
+        IO_STATUS_BLOCK io;
+        uint32_t off = 0;
+        /* A FAT32 stick's driver fills one entry and no next offset (xsdk
+         * src/dir.c): ask again each time. */
+        memset(buffer, 0, sizeof buffer);
+        st = NtQueryDirectoryFile(h, 0, NULL, NULL, &io, (FILE_DIRECTORY_INFORMATION *)buffer, sizeof buffer,
+                                  restart ? &all : NULL, restart);
+        restart = 0;
+        if (!NT_SUCCESS(st)) break;   /* no more (or an error): what we have */
+        for (;;) {
+            const FILE_DIRECTORY_INFORMATION *e = (const FILE_DIRECTORY_INFORMATION *)((const uint8_t *)buffer + off);
+            uint32_t len = e->file_name_length;
+            if (len > 0 && len < 64 && count < max) {
+                memcpy(names[count], e->file_name, len);
+                names[count][len] = '\0';
+                ++count;
+            }
+            if (!e->next_entry_offset || off + e->next_entry_offset >= sizeof buffer) break;
+            off += e->next_entry_offset;
+        }
+    }
+    NtClose(h);
+    return count;
+}
+
+int xp_file_exists(const char *kernel_path)
+{
+    ANSI_STRING name;
+    OBJECT_ATTRIBUTES attributes = { 0 };
+    FILE_NETWORK_OPEN_INFORMATION info;
+    size_t n = strlen(kernel_path);
+    name.length = (uint16_t)n;
+    name.maximum_length = (uint16_t)(n + 1);
+    name.pointer = kernel_path;
+    attributes.root_directory = kernel_path[0] == '\\' ? 0 : OB_DOS_DEVICES;
+    attributes.name = &name;
+    return NT_SUCCESS(NtQueryFullAttributesFile(&attributes, &info)) && !(info.attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
 int xp_can_exit(void) { return 1; }
 
 /* Ends the title: the feeder stopped and the render driver unregistered, so
@@ -367,7 +441,7 @@ void xp_exit_title(int status)
     uint32_t d;
     char commands[1024], target[512];
     const char *c = commands;
-    int from_args = 0, r;
+    int from_args = 0, r, closed = 0;
     struct stat st;
     xp_audio_stop_feeder();
     d = __atomic_exchange_n(&driver, 0u, __ATOMIC_ACQ_REL);
@@ -375,7 +449,7 @@ void xp_exit_title(int status)
     if (!xp_exit_commands(commands, sizeof commands, &from_args)) commands[0] = '\0';
     else xsdk_log_write("exit: commands from %s: %s", from_args ? "the command line" : "dashboard.txt", commands);
     while ((r = xp_exit_next(&c, target, sizeof target)) == XP_EXIT_LAUNCH) {
-        if (stat(target, &st) != 0) {
+        if (stat(target, &st) != 0 && !xp_file_exists(target)) {
             xsdk_log_write("exit: %s not found; next", target);
             continue;
         }
@@ -383,13 +457,16 @@ void xp_exit_title(int status)
          * XAM first; then the loader starts the chosen .xex (signed or, with
          * the console's patches in place, homebrew) in place of this one. */
         xsdk_log_write("exit: launching %s", target);
-        xsdk_present_close();
-        xsdk_display_close();
-        (void)xsdk_gpu_close();
-        xsdk_log_close();
+        if (!closed) {
+            xsdk_present_close();
+            xsdk_display_close();
+            (void)xsdk_gpu_close();
+            closed = 1;
+        }
+        /* The log stays open: its lines are written as they come, and if
+         * the launch comes back (refused), that's logged too. */
         XamLoaderLaunchTitle(target, 0);
-        XamLoaderTerminateTitle();   /* not reached if the launch goes ahead */
-        for (;;) xsdk_thread_sleep(1000);
+        xsdk_log_write("exit: XamLoaderLaunchTitle(%s) came back: not launched; next", target);
     }
     xsdk_log_write("exit: back to the dashboard");
     exit(status);

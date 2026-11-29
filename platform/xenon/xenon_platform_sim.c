@@ -8,7 +8,9 @@
  *                    button ("2a", "2left") is the second pad's (co-op), which
  *                    is plugged in once the script names one.
  *   XENON_SIM_SHOT   "frame:file.bmp ...": saves those presented frames
- *   XENON_SIM_FRAMES quits after that many presented frames */
+ *   XENON_SIM_FRAMES quits after that many presented frames
+ * The console's drives are folders in XENON_SIM_ROOT: "Mass0".."Mass2" for
+ * \Device\Mass0..2 (USB) and "Harddisk0" for \Device\Harddisk0\Partition1. */
 #define _POSIX_C_SOURCE 200809L
 #include "xenon_platform.h"
 
@@ -16,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 static int started;
 static char root[512] = "./";
@@ -35,10 +39,53 @@ int xp_init(void)
     if (r && *r) snprintf(root, sizeof root, "%s%s", r, r[strlen(r) - 1] == '/' ? "" : "/");
     s = getenv("XENON_SIM_SIZE");
     if (s) sscanf(s, "%dx%d", &tv_w, &tv_h);
+    xp_exit_prepare();
     return 0;
 }
 
 const char *xp_root(void) { return root; }
+
+/* A kernel path as a folder in XENON_SIM_ROOT (see the top); 0 if not a drive. */
+static int host_path(const char *k, char *out, size_t n)
+{
+    static const struct { const char *device, *folder; } map[] = {
+        { "\\Device\\Mass0", "Mass0" }, { "\\Device\\Mass1", "Mass1" }, { "\\Device\\Mass2", "Mass2" },
+        { "\\Device\\Harddisk0\\Partition1", "Harddisk0" },
+    };
+    size_t i, len;
+    char *p;
+    for (i = 0; i < sizeof map / sizeof map[0]; ++i) {
+        len = strlen(map[i].device);
+        if (strncmp(k, map[i].device, len) == 0 && (k[len] == '\0' || k[len] == '\\')) {
+            if ((size_t)snprintf(out, n, "%s%s%s", root, map[i].folder, k + len) >= n) return 0;
+            for (p = out; *p; ++p) if (*p == '\\') *p = '/';
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int xp_list_dir(const char *kernel_dir, char names[][64], int max)
+{
+    char h[1024];
+    DIR *d;
+    struct dirent *e;
+    int count = 0;
+    if (!host_path(kernel_dir, h, sizeof h) || !(d = opendir(h))) return -1;
+    while (count < max && (e = readdir(d)) != NULL) {
+        if (strlen(e->d_name) >= 64) continue;
+        strcpy(names[count++], e->d_name);
+    }
+    closedir(d);
+    return count;
+}
+
+int xp_file_exists(const char *kernel_path)
+{
+    char h[1024];
+    struct stat st;
+    return host_path(kernel_path, h, sizeof h) && stat(h, &st) == 0 && S_ISREG(st.st_mode);
+}
 
 void xp_display_size(int *w, int *h)
 {
@@ -211,8 +258,16 @@ void xp_exit_title(int status)
     int from_args = 0;
     if (!xp_exit_commands(commands, sizeof commands, &from_args)) commands[0] = '\0';
     else fprintf(stderr, "exit: commands from %s: %s\n", from_args ? "the command line" : "dashboard.txt", commands);
-    /* The stand-in has no drives to look on: it launches the first one. */
-    if (xp_exit_next(&c, target, sizeof target) == XP_EXIT_LAUNCH) fprintf(stderr, "exit: launching %s\n", target);
-    else fprintf(stderr, "exit: back to the dashboard\n");
+    /* As on the console: a .xex that isn't there is skipped (drives are
+     * folders here, see the top; game: paths are taken as there). */
+    while (xp_exit_next(&c, target, sizeof target) == XP_EXIT_LAUNCH) {
+        if (strncmp(target, "\\Device\\", 8) == 0 && !xp_file_exists(target)) {
+            fprintf(stderr, "exit: %s not found; next\n", target);
+            continue;
+        }
+        fprintf(stderr, "exit: launching %s\n", target);
+        exit(status);
+    }
+    fprintf(stderr, "exit: back to the dashboard\n");
     exit(status);
 }

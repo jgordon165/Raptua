@@ -4,6 +4,10 @@
  *                   or any homebrew (unsigned) .xex while the console's
  *                   patches (BadUpdate / FreeMyXe) are in place. If the file
  *                   isn't there the next command is tried.
+ *   aurora          start Aurora, wherever it is: found when Raptua starts
+ *                   (a folder named like "Aurora", with default.xex, at the
+ *                   top of Usb0:, Usb1:, Usb2: or Hdd:, or one folder down,
+ *                   as in Usb0:\Apps\Aurora) and remembered for Quit
  *   dashboard       end the title: the console goes to its default dashboard
  *
  * With no command that works, it's the default dashboard.
@@ -134,6 +138,96 @@ static int commands_from_file(char *out, size_t out_bytes)
     return found;
 }
 
+/* ---- finding Aurora ------------------------------------------------------- */
+
+static const char *const aurora_drives[] = {
+    "\\Device\\Mass0", "\\Device\\Mass1", "\\Device\\Mass2", "\\Device\\Harddisk0\\Partition1",
+};
+static char aurora_path[512];   /* found at start-up: the pointer Quit goes back to */
+static int aurora_looked;
+
+static int contains_nocase(const char *s, const char *word)
+{
+    size_t n = strlen(word);
+    for (; *s; ++s) {
+        size_t i = 0;
+        while (i < n && s[i] && tolower((unsigned char)s[i]) == word[i]) ++i;
+        if (i == n) return 1;
+    }
+    return 0;
+}
+
+/* Is <dir>\default.xex there? (dir a kernel path.) Fills out with the
+ * .xex's kernel path. */
+static int has_xex(const char *dir, char *out, size_t out_bytes)
+{
+    char k[512];
+    if ((size_t)snprintf(k, sizeof k, "%s\\default.xex", dir) >= sizeof k) return 0;
+    if (!xp_file_exists(k)) return 0;
+    snprintf(out, out_bytes, "%s", k);
+    return 1;
+}
+
+/* Looks in dir (a kernel path) for a folder named like "aurora" with a
+ * default.xex; with depth 2, in each folder of dir as well. */
+static int find_in(const char *dir, int depth, char *out, size_t out_bytes)
+{
+    static char names[2][64][64];   /* one list per depth: no deep stack */
+    char sub[512];
+    int n, i;
+    if (depth < 1 || depth > 2) return 0;
+    n = xp_list_dir(dir, names[depth - 1], 64);
+    for (i = 0; i < n; ++i) {
+        const char *name = names[depth - 1][i];
+        if (name[0] == '.') continue;
+        if ((size_t)snprintf(sub, sizeof sub, "%s\\%s", dir, name) >= sizeof sub) continue;
+        if (contains_nocase(name, "aurora") && has_xex(sub, out, out_bytes)) return 1;
+    }
+    if (depth > 1) {
+        for (i = 0; i < n; ++i) {
+            const char *name = names[depth - 1][i];
+            if (name[0] == '.') continue;
+            if ((size_t)snprintf(sub, sizeof sub, "%s\\%s", dir, name) >= sizeof sub) continue;
+            if (find_in(sub, depth - 1, out, out_bytes)) return 1;
+        }
+    }
+    return 0;
+}
+
+int xp_find_aurora(char *out, size_t out_bytes)
+{
+    size_t i;
+    char msg[640];
+    for (i = 0; i < sizeof aurora_drives / sizeof aurora_drives[0]; ++i) {
+        if (find_in(aurora_drives[i], 2, out, out_bytes)) {
+            snprintf(msg, sizeof msg, "exit: found Aurora at %s", out);
+            xp_log(msg);
+            return 1;
+        }
+    }
+    xp_log("exit: no Aurora found (a folder named like Aurora with default.xex, on Usb0-2: or Hdd:, at the top or one folder down)");
+    out[0] = '\0';
+    return 0;
+}
+
+/* Start-up: logs how the title was started and what Quit will do, and finds
+ * Aurora now, while the drives are as Aurora left them, for "aurora". */
+void xp_exit_prepare(void)
+{
+    char commands[1024], msg[1280];
+    int from_args = 0;
+    snprintf(msg, sizeof msg, "start: command line %s", xp_command_line());
+    xp_log(msg);
+    if (xp_exit_commands(commands, sizeof commands, &from_args)) {
+        snprintf(msg, sizeof msg, "exit: Quit runs (from %s): %s", from_args ? "the command line" : "dashboard.txt", commands);
+        xp_log(msg);
+    } else {
+        xp_log("exit: no dashboard.txt or --exit: Quit goes to the default dashboard");
+    }
+    aurora_looked = 1;
+    xp_find_aurora(aurora_path, sizeof aurora_path);
+}
+
 int xp_exit_commands(char *out, size_t out_bytes, int *from_args)
 {
     *from_args = commands_from_args(xp_command_line(), out, out_bytes);
@@ -160,6 +254,16 @@ int xp_exit_next(const char **cursor, char *path_out, size_t out_bytes)
         *cursor = c;
         if ((starts_with_nocase(s, "dashboard") && s[9] == '\0') || (starts_with_nocase(s, "default") && s[7] == '\0'))
             return XP_EXIT_DASHBOARD;
+        if (starts_with_nocase(s, "aurora") && s[6] == '\0') {
+            /* The Aurora found at start-up (or looked for now, if not then). */
+            if (!aurora_looked || !aurora_path[0]) { aurora_looked = 1; xp_find_aurora(aurora_path, sizeof aurora_path); }
+            if (aurora_path[0] && strlen(aurora_path) < out_bytes) {
+                strcpy(path_out, aurora_path);
+                return XP_EXIT_LAUNCH;
+            }
+            c = *cursor;
+            continue;
+        }
         arg = s;
         if (starts_with_nocase(s, "launch") && (s[6] == ' ' || s[6] == '\t')) {
             arg = s + 6;
@@ -168,7 +272,7 @@ int xp_exit_next(const char **cursor, char *path_out, size_t out_bytes)
         if (xp_dashboard_map(arg, path_out, out_bytes)) return XP_EXIT_LAUNCH;
         {
             char msg[640];
-            snprintf(msg, sizeof msg, "exit: don't know \"%s\" (launch <Usb0:\\..., Hdd:\\..., game:\\... or \\Device\\...> or dashboard)", s);
+            snprintf(msg, sizeof msg, "exit: don't know \"%s\" (aurora, launch <Usb0:\\..., Hdd:\\..., game:\\... or \\Device\\...> or dashboard)", s);
             xp_log(msg);
         }
         c = *cursor;
