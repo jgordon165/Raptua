@@ -42,6 +42,7 @@ function M.enter(arg)
   M.bonus = Bonus.new()
   M.weapons = Weapons.new()
   M.p2, M.weapons2 = nil, nil
+  util.pad_port = 0
   -- Co-op (Options > ADVANCED > TWO PLAYERS): a second ship on the same
   -- pilot. It shares the ship's stores (the same items table: weapons,
   -- specials and megabombs) and the pilot's money; each ship has its own
@@ -64,7 +65,10 @@ function M.enter(arg)
     pl.x, p2.x = pl.x - 28, pl.x + 28
     p2.autofire = arg.autofire   -- --autoplay: both ships fire and can't die
     M.p2, M.weapons2 = p2, Weapons.new()
-    rap.pad_keys_first_only(true)   -- the 360: player two's pad is only player two's
+    -- The 360: player two's pad is only player two's. It makes no keys,
+    -- and player one's fire, special and megabomb read the first pad alone.
+    rap.pad_keys_first_only(true)
+    util.pad_port = 1
   end
   M.tick = 0
   M.font = rap.find("GAME_FNT")
@@ -85,7 +89,7 @@ function M.enter(arg)
   rap.grab_mouse(not rap.headless())
 end
 
-function M.leave() rap.grab_mouse(false); rap.fade(1); util.take_pad(false); rap.pad_keys_first_only(false) end
+function M.leave() rap.grab_mouse(false); rap.fade(1); util.take_pad(false); rap.pad_keys_first_only(false); util.pad_port = 0 end
 
 -- The ships in play (one, or two in co-op).
 local function ships()
