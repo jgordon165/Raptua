@@ -101,6 +101,17 @@ const char *xp_command_line(void);
 int xp_exit_commands(char *out, size_t out_bytes, int *from_args);
 int xp_exit_next(const char **cursor, char *path_out, size_t out_bytes);
 int xp_dashboard_map(const char *in, char *out, size_t out_bytes);
+/* Finding Aurora for the "aurora" exit command: xp_exit_prepare() at
+ * start-up logs the command line and Quit's commands, and finds Aurora then
+ * (xp_find_aurora: 1 and its default.xex's kernel path, or 0). The
+ * platform lists a folder by kernel path, a drive's top included
+ * (xp_list_dir: up to max names of 63 bytes; -1 if it can't be opened) and
+ * says whether a file is there (xp_file_exists). The stand-in keeps each
+ * drive as a folder under XENON_SIM_ROOT ("Mass0", "Harddisk0"). */
+void xp_exit_prepare(void);
+int xp_find_aurora(char *out, size_t out_bytes);
+int xp_list_dir(const char *kernel_dir, char names[][64], int max);
+int xp_file_exists(const char *kernel_path);
 
 #ifdef __cplusplus
 }
