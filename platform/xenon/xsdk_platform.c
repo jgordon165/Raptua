@@ -14,7 +14,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "xsdk/display.h"
 #include "xsdk/gpu.h"
@@ -431,29 +430,10 @@ uint32_t xp_prior_title_id(void)
     return r;
 }
 
-int xp_read_at(const char *kernel_path, uint32_t offset, void *buf, int n)
+/* xsdk's C library takes kernel paths ("\\Device\\Mass0\\...") as they are. */
+int xp_host_path(const char *kernel_path, char *out, size_t out_bytes)
 {
-    FILE *f = fopen(kernel_path, "rb");
-    int got;
-    if (!f) return -1;
-    if (fseek(f, (long)offset, SEEK_SET) != 0) { fclose(f); return -1; }
-    got = (int)fread(buf, 1, (size_t)n, f);
-    fclose(f);
-    return got;
-}
-
-int xp_file_exists(const char *kernel_path)
-{
-    ANSI_STRING name;
-    OBJECT_ATTRIBUTES attributes = { 0 };
-    FILE_NETWORK_OPEN_INFORMATION info;
-    size_t n = strlen(kernel_path);
-    name.length = (uint16_t)n;
-    name.maximum_length = (uint16_t)(n + 1);
-    name.pointer = kernel_path;
-    attributes.root_directory = kernel_path[0] == '\\' ? 0 : OB_DOS_DEVICES;
-    attributes.name = &name;
-    return NT_SUCCESS(NtQueryFullAttributesFile(&attributes, &info)) && !(info.attributes & FILE_ATTRIBUTE_DIRECTORY);
+    return (size_t)snprintf(out, out_bytes, "%s", kernel_path) < out_bytes;
 }
 
 int xp_can_exit(void) { return 1; }
@@ -480,14 +460,13 @@ void xp_exit_title(int status)
     char commands[1024], target[512];
     const char *c = commands;
     int from_args = 0, r, closed = 0;
-    struct stat st;
     xp_audio_stop_feeder();
     d = __atomic_exchange_n(&driver, 0u, __ATOMIC_ACQ_REL);
     if (d) XAudioUnregisterRenderDriverClient(d);
     if (!xp_exit_commands(commands, sizeof commands, &from_args)) commands[0] = '\0';
     else xsdk_log_write("exit: commands from %s: %s", from_args ? "the command line" : "dashboard.txt", commands);
     while ((r = xp_exit_next(&c, target, sizeof target)) == XP_EXIT_LAUNCH) {
-        if (stat(target, &st) != 0 && !xp_file_exists(target)) {
+        if (!xp_file_exists(target)) {
             xsdk_log_write("exit: %s not found; next", target);
             continue;
         }

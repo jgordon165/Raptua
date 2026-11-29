@@ -40,6 +40,7 @@ else()
 endif()
 
 add_library(sdl2_xenon STATIC ${xsdl_sources})
+target_compile_definitions(sdl2_xenon PRIVATE RAPTUA_TITLE_ID=0x${RAPTUA_TITLE_ID}u)
 target_include_directories(sdl2_xenon PUBLIC ${xsdl_inc} ${CMAKE_CURRENT_LIST_DIR})
 target_include_directories(sdl2_xenon PRIVATE ${SDL2_SRC}/src)
 # Turns SDL's dynamic API off (src/dynapi/SDL_dynapi.h can only be told so

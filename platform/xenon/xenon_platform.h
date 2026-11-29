@@ -108,8 +108,9 @@ int xp_dashboard_map(const char *in, char *out, size_t out_bytes);
  * none), matched against each .xex's header (xp_xex_title_id). The
  * platform lists a folder by kernel path, a drive's top included
  * (xp_list_dir: up to max names of 63 bytes; -1 if it can't be opened),
- * reads bytes of a file (xp_read_at: the count read, -1 if it can't) and
- * says whether a file is there (xp_file_exists). The stand-in keeps each
+ * and says where the C library finds a kernel path's file (xp_host_path;
+ * 0 if it can't); xenon_dashboard.c reads .xex headers (xex_header.h) and
+ * checks files (xp_file_exists) through that. The stand-in keeps each
  * drive as a folder under XENON_SIM_ROOT ("Mass0", "Harddisk0") and takes
  * the prior title ID from XENON_SIM_PRIOR (hex). */
 #include <stdint.h>
@@ -117,7 +118,7 @@ void xp_exit_prepare(void);
 int xp_find_launcher(char *out, size_t out_bytes);
 uint32_t xp_prior_title_id(void);
 uint32_t xp_xex_title_id(const char *kernel_path);
-int xp_read_at(const char *kernel_path, uint32_t offset, void *buf, int n);
+int xp_host_path(const char *kernel_path, char *out, size_t out_bytes);
 int xp_list_dir(const char *kernel_dir, char names[][64], int max);
 int xp_file_exists(const char *kernel_path);
 

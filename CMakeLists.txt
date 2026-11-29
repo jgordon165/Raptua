@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(Raptua VERSION 0.1.0 LANGUAGES C CXX)
 
+# The Xbox 360 title ID ("RAPT"), in one place: the .xex is packed with it,
+# and Quit's "back" (platform/xenon/xenon_dashboard.c) knows it's not
+# going back to itself.
+set(RAPTUA_TITLE_ID 52415054)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -158,11 +163,11 @@ endif()
 if(XSDK)
     # A normal title: xsdk links its start-up and library, then packs raptua.xex.
     xsdk_add_xex(raptua)
-    # Raptua's own title ID ("RAPT"), so Aurora keeps its art and settings
+    # Raptua's own title ID (RAPTUA_TITLE_ID, at the top), so Aurora keeps its art and settings
     # apart from other xsdk titles (xsdk's default ID is shared by all of
     # them). Packs raptua.xex again after xsdk_add_xex's packing.
     add_custom_command(TARGET raptua POST_BUILD
-        COMMAND python3 "${XSDK_ROOT}/tools/elf2xex.py" --title-id 52415054
+        COMMAND python3 "${XSDK_ROOT}/tools/elf2xex.py" --title-id ${RAPTUA_TITLE_ID}
                 "$<TARGET_FILE:raptua>" "$<TARGET_FILE_DIR:raptua>/raptua.xex"
         VERBATIM)
 endif()
@@ -193,6 +198,7 @@ if(RAPTUA_TESTS)
     enable_testing()
     add_executable(raptua_tests tests/test_formats.cpp)
     target_link_libraries(raptua_tests PRIVATE raptua_formats raptua_music)
+    target_include_directories(raptua_tests PRIVATE ${CMAKE_SOURCE_DIR}/platform/xenon)   # xex_header.h
     raptua_warnings(raptua_tests)
     add_test(NAME formats COMMAND raptua_tests)
     if(RAPTUA_DATA)

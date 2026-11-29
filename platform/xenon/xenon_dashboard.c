@@ -34,6 +34,9 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/stat.h>
+
+#include "xex_header.h"
 
 static const struct { const char *drive, *device; } drives[] = {
     { "usb0:", "\\Device\\Mass0" },
@@ -155,31 +158,43 @@ static uint32_t back_id;
 static int back_looked;
 static int dirs_listed;
 
-#define XEX_EXECUTION_INFO 0x00040006u
-#define RAPTUA_TITLE_ID 0x52415054u
+#ifndef RAPTUA_TITLE_ID
+#error "RAPTUA_TITLE_ID: set once in CMakeLists.txt (the .xex is packed with it too)"
+#endif
 
-static uint32_t be32(const unsigned char *p)
+/* A kernel path's file: n bytes from offset into buf (the count read, -1 if
+ * it can't be opened); xp_host_path says where the C library finds it. */
+static int read_at(const char *kernel_path, uint32_t offset, void *buf, size_t n)
 {
-    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+    char h[1024];
+    FILE *f;
+    size_t got;
+    if (!xp_host_path(kernel_path, h, sizeof h) || !(f = fopen(h, "rb"))) return -1;
+    got = fseek(f, (long)offset, SEEK_SET) == 0 ? fread(buf, 1, n, f) : 0;
+    fclose(f);
+    return (int)got;
 }
 
-/* A .xex's title ID from its header (0 if it isn't one or has none). */
+int xp_file_exists(const char *kernel_path)
+{
+    char h[1024];
+    struct stat st;
+    return xp_host_path(kernel_path, h, sizeof h) && stat(h, &st) == 0 && S_ISREG(st.st_mode);
+}
+
 uint32_t xp_xex_title_id(const char *kernel_path)
 {
-    unsigned char h[24], e[16];
-    uint32_t count, i;
-    if (xp_read_at(kernel_path, 0, h, sizeof h) != (int)sizeof h || memcmp(h, "XEX2", 4) != 0) return 0;
-    count = be32(h + 20);
-    if (count > 64) return 0;
-    for (i = 0; i < count; ++i) {
-        unsigned char kv[8];
-        if (xp_read_at(kernel_path, 24 + 8 * i, kv, 8) != 8) return 0;
-        if (be32(kv) == XEX_EXECUTION_INFO) {
-            if (xp_read_at(kernel_path, be32(kv + 4), e, sizeof e) != (int)sizeof e) return 0;
-            return be32(e + 12);   /* media ID, version, base version, title ID */
-        }
-    }
-    return 0;
+    /* One read of the header's start; the execution info is nearly always
+     * in it, else one more read for that block. */
+    unsigned char h[4096], e[16];
+    int n = read_at(kernel_path, 0, h, sizeof h);
+    uint32_t off, id;
+    if (n <= 0) return 0;
+    id = xex_title_id(h, (size_t)n);
+    if (id) return id;
+    off = xex_execution_info_offset(h, (size_t)n);
+    if (!off || read_at(kernel_path, off, e, sizeof e) != (int)sizeof e) return 0;
+    return xex_be32(e + 12);
 }
 
 static int ends_with_nocase(const char *s, const char *tail)
@@ -243,7 +258,8 @@ int xp_find_launcher(char *out, size_t out_bytes)
     out[0] = '\0';
     back_id = id;
     if (!id || id == RAPTUA_TITLE_ID) {
-        snprintf(msg, sizeof msg, "exit: the console didn't say what started Raptua (prior title ID %08X)", (unsigned)id);
+        snprintf(msg, sizeof msg, id ? "exit: the prior title is Raptua itself (%08X): nothing to go back to"
+                                     : "exit: the console didn't say what started Raptua (prior title ID %08X)", (unsigned)id);
         xp_log(msg);
         return 0;
     }
