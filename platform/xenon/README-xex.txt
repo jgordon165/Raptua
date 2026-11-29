@@ -33,7 +33,8 @@ the default).
 
 By default QUIT goes back to Aurora. The console doesn't remember what
 started a title, so Raptua finds Aurora itself when it starts: a folder named
-like "Aurora" (any case, "Aurora 0.7b" too) with a default.xex in it, at the
+like "Aurora" (any case, "Aurora 0.7b" too) with Aurora.xex (Aurora's own
+program) or default.xex in it, at the
 top of Usb0:, Usb1:, Usb2: or Hdd:, or one folder down (Usb0:\Apps\Aurora).
 That path is kept for QUIT; raptua.log says where it found it, or that it
 found none.

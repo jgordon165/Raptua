@@ -5,7 +5,8 @@
  *                   patches (BadUpdate / FreeMyXe) are in place. If the file
  *                   isn't there the next command is tried.
  *   aurora          start Aurora, wherever it is: found when Raptua starts
- *                   (a folder named like "Aurora", with default.xex, at the
+ *                   (a folder named like "Aurora", with Aurora.xex or
+ *                   default.xex, at the
  *                   top of Usb0:, Usb1:, Usb2: or Hdd:, or one folder down,
  *                   as in Usb0:\Apps\Aurora) and remembered for Quit
  *   dashboard       end the title: the console goes to its default dashboard
@@ -157,15 +158,24 @@ static int contains_nocase(const char *s, const char *word)
     return 0;
 }
 
-/* Is <dir>\default.xex there? (dir a kernel path.) Fills out with the
+/* The .xex to start in an Aurora folder: Aurora's own is Aurora.xex
+ * (default.xex in some packs). dir a kernel path; fills out with the
  * .xex's kernel path. */
 static int has_xex(const char *dir, char *out, size_t out_bytes)
 {
-    char k[512];
-    if ((size_t)snprintf(k, sizeof k, "%s\\default.xex", dir) >= sizeof k) return 0;
-    if (!xp_file_exists(k)) return 0;
-    snprintf(out, out_bytes, "%s", k);
-    return 1;
+    static const char *const names[] = { "Aurora.xex", "default.xex" };
+    char k[512], msg[640];
+    size_t i;
+    for (i = 0; i < sizeof names / sizeof names[0]; ++i) {
+        if ((size_t)snprintf(k, sizeof k, "%s\\%s", dir, names[i]) >= sizeof k) continue;
+        if (xp_file_exists(k)) {
+            snprintf(out, out_bytes, "%s", k);
+            return 1;
+        }
+    }
+    snprintf(msg, sizeof msg, "exit: %s has no Aurora.xex or default.xex", dir);
+    xp_log(msg);
+    return 0;
 }
 
 /* Looks in dir (a kernel path) for a folder named like "aurora" with a
@@ -177,6 +187,18 @@ static int find_in(const char *dir, int depth, char *out, size_t out_bytes)
     int n, i;
     if (depth < 1 || depth > 2) return 0;
     n = xp_list_dir(dir, names[depth - 1], 64);
+    if (depth == 2) {   /* a drive's top: say what's there (or that it can't be read) */
+        char msg[1024];
+        size_t len;
+        if (n < 0) {
+            snprintf(msg, sizeof msg, "exit: can't list %s", dir);
+        } else {
+            len = (size_t)snprintf(msg, sizeof msg, "exit: %s has %d:", dir, n);
+            for (i = 0; i < n && len + 70 < sizeof msg; ++i)
+                len += (size_t)snprintf(msg + len, sizeof msg - len, " %s", names[1][i]);
+        }
+        xp_log(msg);
+    }
     for (i = 0; i < n; ++i) {
         const char *name = names[depth - 1][i];
         if (name[0] == '.') continue;
@@ -205,7 +227,7 @@ int xp_find_aurora(char *out, size_t out_bytes)
             return 1;
         }
     }
-    xp_log("exit: no Aurora found (a folder named like Aurora with default.xex, on Usb0-2: or Hdd:, at the top or one folder down)");
+    xp_log("exit: no Aurora found (a folder named like Aurora with Aurora.xex or default.xex, on Usb0-2: or Hdd:, at the top or one folder down)");
     out[0] = '\0';
     return 0;
 }

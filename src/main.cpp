@@ -61,7 +61,8 @@ std::string locate_scripts(const std::string& given) {
 // raptua.log in the port's folder.
 void log_line(const std::string& msg) {
     std::fprintf(stderr, "%s\n", msg.c_str());
-#ifdef RAPTUA_XENON_LAYOUT
+#if defined(RAPTUA_XENON_LAYOUT) && !defined(RAPTUA_XSDK)
+    // (The xsdk .xex: stderr is xsdk's log, raptua.log, already open.)
     if (FILE* f = std::fopen((exe_dir() + "raptua.log").c_str(), "a")) {
         std::fprintf(f, "%s\n", msg.c_str());
         std::fclose(f);

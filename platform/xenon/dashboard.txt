@@ -4,7 +4,7 @@
 #   raptua.xex --exit "launch Usb0:\Aurora\default.xex; dashboard")
 #
 #   aurora          start Aurora: Raptua finds it when it starts (a folder
-#                   named like Aurora with default.xex, at the top of a USB
+#                   named like Aurora with Aurora.xex or default.xex, at the top of a USB
 #                   stick or the hard drive, or one folder down) and keeps
 #                   the path for Quit; raptua.log says where
 #   launch <path>   start that .xex in Raptua's place: Aurora, or any
