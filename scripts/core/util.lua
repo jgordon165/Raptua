@@ -48,12 +48,17 @@ local XENON = rap.platform == "xenon"
 local function key(action) return controls.of(settings, "keys")[action] end
 local function button(action) return controls.of(settings, "pad")[action] end
 
+-- Which 360 pad player one's buttons are read from: 0 = any pad (one
+-- player), 1 = the first pad only (a two-ship mission: pad 2 is player
+-- two's, scenes/play.lua sets this).
+M.pad_port = 0
+
 function M.held(action)
   if action == "left" then return rap.held(key("left")) or rap.held("pad_dpleft") or rap.held("pad_stick_left") end
   if action == "right" then return rap.held(key("right")) or rap.held("pad_dpright") or rap.held("pad_stick_right") end
   if action == "up" then return rap.held(key("up")) or rap.held("pad_dpup") or rap.held("pad_stick_up") end
   if action == "down" then return rap.held(key("down")) or rap.held("pad_dpdown") or rap.held("pad_stick_down") end
-  if XENON and (action == "fire" or action == "special") then return rap.pad_held(button(action)) end
+  if XENON and (action == "fire" or action == "special") then return rap.pad_held(button(action), M.pad_port) end
   if action == "fire" then return rap.held(key("fire")) or rap.held("mouse_left") or rap.held("pad_a") or rap.held("pad_trigger_right") end
   if action == "special" then return rap.held(key("special")) or rap.held("mouse_right") or rap.held("pad_b") end
   return false
@@ -64,7 +69,7 @@ function M.pressed(action)
   if action == "back" then return rap.pressed("Escape") or rap.pressed("pad_back") or rap.pressed("pad_b") end
   if action == "up" then return rap.pressed("repeat_Up") or rap.pressed("pad_dpup") end
   if action == "down" then return rap.pressed("repeat_Down") or rap.pressed("pad_dpdown") end
-  if XENON and (action == "special" or action == "bomb") then return rap.pad_pressed(button(action)) end
+  if XENON and (action == "special" or action == "bomb") then return rap.pad_pressed(button(action), M.pad_port) end
   if action == "special" then return rap.pressed(key("special")) or rap.pressed("mouse_right") or rap.pressed("pad_b") end
   if action == "bomb" then return rap.pressed(key("bomb")) or rap.pressed("mouse_middle") or rap.pressed("pad_y") end
   return false
