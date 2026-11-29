@@ -414,6 +414,34 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
     return count;
 }
 
+/* xam.xex ordinal 0x1BE (added to xsdk's imports by the Xbox 360
+ * workflow): the title ID of the title that ran before this one. Called
+ * with a zeroed out-word as well, so either way of giving it back (the
+ * result, or written to the pointer) is caught; a wrong guess just matches
+ * no .xex. */
+uint32_t XamLoaderGetPriorTitleId(uint32_t *out);
+
+uint32_t xp_prior_title_id(void)
+{
+    uint32_t out = 0, r = XamLoaderGetPriorTitleId(&out);
+    xsdk_log_write("exit: XamLoaderGetPriorTitleId: result %08X, out %08X", (unsigned)r, (unsigned)out);
+    if (out) return out;
+    /* NTSTATUS-looking results (errors, 0) aren't a title ID. */
+    if ((r & 0xC0000000u) == 0xC0000000u && (r >> 16) != 0xFFFE) return 0;
+    return r;
+}
+
+int xp_read_at(const char *kernel_path, uint32_t offset, void *buf, int n)
+{
+    FILE *f = fopen(kernel_path, "rb");
+    int got;
+    if (!f) return -1;
+    if (fseek(f, (long)offset, SEEK_SET) != 0) { fclose(f); return -1; }
+    got = (int)fread(buf, 1, (size_t)n, f);
+    fclose(f);
+    return got;
+}
+
 int xp_file_exists(const char *kernel_path)
 {
     ANSI_STRING name;

@@ -80,6 +80,24 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
     return count;
 }
 
+uint32_t xp_prior_title_id(void)
+{
+    const char *s = getenv("XENON_SIM_PRIOR");
+    return s ? (uint32_t)strtoul(s, NULL, 16) : 0;
+}
+
+int xp_read_at(const char *kernel_path, uint32_t offset, void *buf, int n)
+{
+    char h[1024];
+    FILE *f;
+    int got;
+    if (!host_path(kernel_path, h, sizeof h) || !(f = fopen(h, "rb"))) return -1;
+    if (fseek(f, (long)offset, SEEK_SET) != 0) { fclose(f); return -1; }
+    got = (int)fread(buf, 1, (size_t)n, f);
+    fclose(f);
+    return got;
+}
+
 int xp_file_exists(const char *kernel_path)
 {
     char h[1024];

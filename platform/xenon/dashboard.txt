@@ -3,10 +3,11 @@
 # command line instead, which then wins over this file:
 #   raptua.xex --exit "launch Usb0:\Aurora\default.xex; dashboard")
 #
-#   aurora          start Aurora: Raptua finds it when it starts (a folder
-#                   named like Aurora with Aurora.xex or default.xex, at the top of a USB
-#                   stick or the hard drive, or one folder down) and keeps
-#                   the path for Quit; raptua.log says where
+#   back            go back to whatever started Raptua (Aurora, say).
+#                   The console tells Raptua that title's ID when it
+#                   starts; Raptua finds the .xex with that ID on the USB
+#                   sticks and the hard drive, whatever it's called and
+#                   wherever it is. raptua.log says what it found.
 #   launch <path>   start that .xex in Raptua's place: Aurora, or any
 #                   homebrew (unsigned) .xex while the console's patches
 #                   (BadUpdate / FreeMyXe) are in place. If the file isn't
@@ -20,5 +21,5 @@
 #   launch Hdd:\Aurora\default.xex
 #   launch Usb0:\Apps\XeXMenu\default.xex
 
-aurora
+back
 dashboard

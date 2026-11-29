@@ -4,11 +4,10 @@
  *                   or any homebrew (unsigned) .xex while the console's
  *                   patches (BadUpdate / FreeMyXe) are in place. If the file
  *                   isn't there the next command is tried.
- *   aurora          start Aurora, wherever it is: found when Raptua starts
- *                   (a folder named like "Aurora", with Aurora.xex or
- *                   default.xex, at the
- *                   top of Usb0:, Usb1:, Usb2: or Hdd:, or one folder down,
- *                   as in Usb0:\Apps\Aurora) and remembered for Quit
+ *   back            go back to whatever started Raptua (Aurora, say): at
+ *                   start-up Raptua asks the console which title that was
+ *                   and finds its .xex on the drives by its title ID, any
+ *                   name, any folder ("aurora" means the same)
  *   dashboard       end the title: the console goes to its default dashboard
  *
  * With no command that works, it's the default dashboard.
@@ -33,6 +32,7 @@
 
 #include <ctype.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 
 static const struct { const char *drive, *device; } drives[] = {
@@ -139,55 +139,69 @@ static int commands_from_file(char *out, size_t out_bytes)
     return found;
 }
 
-/* ---- finding Aurora ------------------------------------------------------- */
+/* ---- the title that started Raptua ------------------------------------------
+ * The console keeps no path for the title that launched this one, but XAM
+ * does keep its title ID (XamLoaderGetPriorTitleId). Every .xex carries its
+ * title ID in its header, so at start-up Raptua looks through the drives'
+ * .xex files (any name, any folder, a few folders deep) for the one with
+ * that ID: Aurora, or whatever started Raptua, wherever it is. That path is
+ * the pointer Quit goes back to ("back"). */
 
-static const char *const aurora_drives[] = {
+static const char *const drive_roots[] = {
     "\\Device\\Mass0", "\\Device\\Mass1", "\\Device\\Mass2", "\\Device\\Harddisk0\\Partition1",
 };
-static char aurora_path[512];   /* found at start-up: the pointer Quit goes back to */
-static int aurora_looked;
+static char back_path[512];   /* found at start-up */
+static uint32_t back_id;
+static int back_looked;
+static int dirs_listed;
 
-static int contains_nocase(const char *s, const char *word)
+#define XEX_EXECUTION_INFO 0x00040006u
+#define RAPTUA_TITLE_ID 0x52415054u
+
+static uint32_t be32(const unsigned char *p)
 {
-    size_t n = strlen(word);
-    for (; *s; ++s) {
-        size_t i = 0;
-        while (i < n && s[i] && tolower((unsigned char)s[i]) == word[i]) ++i;
-        if (i == n) return 1;
-    }
-    return 0;
+    return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
-/* The .xex to start in an Aurora folder: Aurora's own is Aurora.xex
- * (default.xex in some packs). dir a kernel path; fills out with the
- * .xex's kernel path. */
-static int has_xex(const char *dir, char *out, size_t out_bytes)
+/* A .xex's title ID from its header (0 if it isn't one or has none). */
+uint32_t xp_xex_title_id(const char *kernel_path)
 {
-    static const char *const names[] = { "Aurora.xex", "default.xex" };
-    char k[512], msg[640];
-    size_t i;
-    for (i = 0; i < sizeof names / sizeof names[0]; ++i) {
-        if ((size_t)snprintf(k, sizeof k, "%s\\%s", dir, names[i]) >= sizeof k) continue;
-        if (xp_file_exists(k)) {
-            snprintf(out, out_bytes, "%s", k);
-            return 1;
+    unsigned char h[24], e[16];
+    uint32_t count, i;
+    if (xp_read_at(kernel_path, 0, h, sizeof h) != (int)sizeof h || memcmp(h, "XEX2", 4) != 0) return 0;
+    count = be32(h + 20);
+    if (count > 64) return 0;
+    for (i = 0; i < count; ++i) {
+        unsigned char kv[8];
+        if (xp_read_at(kernel_path, 24 + 8 * i, kv, 8) != 8) return 0;
+        if (be32(kv) == XEX_EXECUTION_INFO) {
+            if (xp_read_at(kernel_path, be32(kv + 4), e, sizeof e) != (int)sizeof e) return 0;
+            return be32(e + 12);   /* media ID, version, base version, title ID */
         }
     }
-    snprintf(msg, sizeof msg, "exit: %s has no Aurora.xex or default.xex", dir);
-    xp_log(msg);
     return 0;
 }
 
-/* Looks in dir (a kernel path) for a folder named like "aurora" with a
- * default.xex; with depth 2, in each folder of dir as well. */
-static int find_in(const char *dir, int depth, char *out, size_t out_bytes)
+static int ends_with_nocase(const char *s, const char *tail)
 {
-    static char names[2][64][64];   /* one list per depth: no deep stack */
+    size_t a = strlen(s), b = strlen(tail), i;
+    if (a < b) return 0;
+    for (i = 0; i < b; ++i)
+        if (tolower((unsigned char)s[a - b + i]) != tail[i]) return 0;
+    return 1;
+}
+
+/* Looks through dir (a kernel path) and up to depth-1 folders down for a
+ * .xex whose title ID is id. */
+static int find_id(const char *dir, int depth, uint32_t id, char *out, size_t out_bytes)
+{
+    static char names[4][64][64];   /* one list per depth: no deep stack */
     char sub[512];
     int n, i;
-    if (depth < 1 || depth > 2) return 0;
-    n = xp_list_dir(dir, names[depth - 1], 64);
-    if (depth == 2) {   /* a drive's top: say what's there (or that it can't be read) */
+    if (depth < 1 || depth > 4 || dirs_listed >= 300) return 0;
+    n = xp_list_dir(dir, names[depth - 1], 64);   /* a file isn't a folder: -1 */
+    if (n >= 0) ++dirs_listed;
+    if (depth == 4) {   /* a drive's top: say what's there (or that it can't be read) */
         char msg[1024];
         size_t len;
         if (n < 0) {
@@ -195,45 +209,61 @@ static int find_in(const char *dir, int depth, char *out, size_t out_bytes)
         } else {
             len = (size_t)snprintf(msg, sizeof msg, "exit: %s has %d:", dir, n);
             for (i = 0; i < n && len + 70 < sizeof msg; ++i)
-                len += (size_t)snprintf(msg + len, sizeof msg - len, " %s", names[1][i]);
+                len += (size_t)snprintf(msg + len, sizeof msg - len, " %s", names[3][i]);
         }
         xp_log(msg);
     }
+    /* The .xex files here first, then the folders. */
     for (i = 0; i < n; ++i) {
         const char *name = names[depth - 1][i];
-        if (name[0] == '.') continue;
+        if (name[0] == '.' || !ends_with_nocase(name, ".xex")) continue;
         if ((size_t)snprintf(sub, sizeof sub, "%s\\%s", dir, name) >= sizeof sub) continue;
-        if (contains_nocase(name, "aurora") && has_xex(sub, out, out_bytes)) return 1;
+        if (xp_xex_title_id(sub) == id) {
+            snprintf(out, out_bytes, "%s", sub);
+            return 1;
+        }
     }
     if (depth > 1) {
         for (i = 0; i < n; ++i) {
             const char *name = names[depth - 1][i];
-            if (name[0] == '.') continue;
+            if (name[0] == '.' || ends_with_nocase(name, ".xex")) continue;
             if ((size_t)snprintf(sub, sizeof sub, "%s\\%s", dir, name) >= sizeof sub) continue;
-            if (find_in(sub, depth - 1, out, out_bytes)) return 1;
+            if (find_id(sub, depth - 1, id, out, out_bytes)) return 1;
         }
     }
     return 0;
 }
 
-int xp_find_aurora(char *out, size_t out_bytes)
+/* Finds the .xex of the title that started Raptua: 1 and its kernel path. */
+int xp_find_launcher(char *out, size_t out_bytes)
 {
+    uint32_t id = xp_prior_title_id();
     size_t i;
     char msg[640];
-    for (i = 0; i < sizeof aurora_drives / sizeof aurora_drives[0]; ++i) {
-        if (find_in(aurora_drives[i], 2, out, out_bytes)) {
-            snprintf(msg, sizeof msg, "exit: found Aurora at %s", out);
+    out[0] = '\0';
+    back_id = id;
+    if (!id || id == RAPTUA_TITLE_ID) {
+        snprintf(msg, sizeof msg, "exit: the console didn't say what started Raptua (prior title ID %08X)", (unsigned)id);
+        xp_log(msg);
+        return 0;
+    }
+    snprintf(msg, sizeof msg, "exit: started by title %08X; looking for its .xex", (unsigned)id);
+    xp_log(msg);
+    dirs_listed = 0;
+    for (i = 0; i < sizeof drive_roots / sizeof drive_roots[0]; ++i) {
+        if (find_id(drive_roots[i], 4, id, out, out_bytes)) {
+            snprintf(msg, sizeof msg, "exit: title %08X is %s", (unsigned)id, out);
             xp_log(msg);
             return 1;
         }
     }
-    xp_log("exit: no Aurora found (a folder named like Aurora with Aurora.xex or default.xex, on Usb0-2: or Hdd:, at the top or one folder down)");
-    out[0] = '\0';
+    snprintf(msg, sizeof msg, "exit: no .xex with title ID %08X found (%d folders looked in)", (unsigned)id, dirs_listed);
+    xp_log(msg);
     return 0;
 }
 
 /* Start-up: logs how the title was started and what Quit will do, and finds
- * Aurora now, while the drives are as Aurora left them, for "aurora". */
+ * what started Raptua now, for "back". */
 void xp_exit_prepare(void)
 {
     char commands[1024], msg[1280];
@@ -246,8 +276,8 @@ void xp_exit_prepare(void)
     } else {
         xp_log("exit: no dashboard.txt or --exit: Quit goes to the default dashboard");
     }
-    aurora_looked = 1;
-    xp_find_aurora(aurora_path, sizeof aurora_path);
+    back_looked = 1;
+    xp_find_launcher(back_path, sizeof back_path);
 }
 
 int xp_exit_commands(char *out, size_t out_bytes, int *from_args)
@@ -276,11 +306,11 @@ int xp_exit_next(const char **cursor, char *path_out, size_t out_bytes)
         *cursor = c;
         if ((starts_with_nocase(s, "dashboard") && s[9] == '\0') || (starts_with_nocase(s, "default") && s[7] == '\0'))
             return XP_EXIT_DASHBOARD;
-        if (starts_with_nocase(s, "aurora") && s[6] == '\0') {
-            /* The Aurora found at start-up (or looked for now, if not then). */
-            if (!aurora_looked || !aurora_path[0]) { aurora_looked = 1; xp_find_aurora(aurora_path, sizeof aurora_path); }
-            if (aurora_path[0] && strlen(aurora_path) < out_bytes) {
-                strcpy(path_out, aurora_path);
+        if ((starts_with_nocase(s, "back") && s[4] == '\0') || (starts_with_nocase(s, "aurora") && s[6] == '\0')) {
+            /* The title that started Raptua, found at start-up (or now). */
+            if (!back_looked) { back_looked = 1; xp_find_launcher(back_path, sizeof back_path); }
+            if (back_path[0] && strlen(back_path) < out_bytes) {
+                strcpy(path_out, back_path);
                 return XP_EXIT_LAUNCH;
             }
             c = *cursor;
@@ -294,7 +324,7 @@ int xp_exit_next(const char **cursor, char *path_out, size_t out_bytes)
         if (xp_dashboard_map(arg, path_out, out_bytes)) return XP_EXIT_LAUNCH;
         {
             char msg[640];
-            snprintf(msg, sizeof msg, "exit: don't know \"%s\" (aurora, launch <Usb0:\\..., Hdd:\\..., game:\\... or \\Device\\...> or dashboard)", s);
+            snprintf(msg, sizeof msg, "exit: don't know \"%s\" (back, launch <Usb0:\\..., Hdd:\\..., game:\\... or \\Device\\...> or dashboard)", s);
             xp_log(msg);
         }
         c = *cursor;

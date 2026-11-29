@@ -101,15 +101,23 @@ const char *xp_command_line(void);
 int xp_exit_commands(char *out, size_t out_bytes, int *from_args);
 int xp_exit_next(const char **cursor, char *path_out, size_t out_bytes);
 int xp_dashboard_map(const char *in, char *out, size_t out_bytes);
-/* Finding Aurora for the "aurora" exit command: xp_exit_prepare() at
- * start-up logs the command line and Quit's commands, and finds Aurora then
- * (xp_find_aurora: 1 and its default.xex's kernel path, or 0). The
+/* Going back to what started Raptua (the "back" exit command):
+ * xp_exit_prepare() at start-up logs the command line and Quit's commands,
+ * and finds that title's .xex (xp_find_launcher: 1 and its kernel path):
+ * xp_prior_title_id() is the title ID the console gives for it (0 if
+ * none), matched against each .xex's header (xp_xex_title_id). The
  * platform lists a folder by kernel path, a drive's top included
- * (xp_list_dir: up to max names of 63 bytes; -1 if it can't be opened) and
+ * (xp_list_dir: up to max names of 63 bytes; -1 if it can't be opened),
+ * reads bytes of a file (xp_read_at: the count read, -1 if it can't) and
  * says whether a file is there (xp_file_exists). The stand-in keeps each
- * drive as a folder under XENON_SIM_ROOT ("Mass0", "Harddisk0"). */
+ * drive as a folder under XENON_SIM_ROOT ("Mass0", "Harddisk0") and takes
+ * the prior title ID from XENON_SIM_PRIOR (hex). */
+#include <stdint.h>
 void xp_exit_prepare(void);
-int xp_find_aurora(char *out, size_t out_bytes);
+int xp_find_launcher(char *out, size_t out_bytes);
+uint32_t xp_prior_title_id(void);
+uint32_t xp_xex_title_id(const char *kernel_path);
+int xp_read_at(const char *kernel_path, uint32_t offset, void *buf, int n);
 int xp_list_dir(const char *kernel_dir, char names[][64], int max);
 int xp_file_exists(const char *kernel_path);
 
