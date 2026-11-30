@@ -419,11 +419,16 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
  * result, or written to the pointer) is caught; a wrong guess just matches
  * no .xex. */
 uint32_t XamLoaderGetPriorTitleId(uint32_t *out);
+/* xam.xex 0x1A7: how many bytes of launch data the launching title left
+ * (XamLoaderSetLaunchData); logged, to see whether Aurora leaves any. */
+uint32_t XamLoaderGetLaunchDataSize(uint32_t *size);
 
 uint32_t xp_prior_title_id(void)
 {
     uint32_t out = 0, r = XamLoaderGetPriorTitleId(&out);
+    uint32_t size = 0, rs = XamLoaderGetLaunchDataSize(&size);
     xsdk_log_write("exit: XamLoaderGetPriorTitleId: result %08X, out %08X", (unsigned)r, (unsigned)out);
+    xsdk_log_write("exit: XamLoaderGetLaunchDataSize: result %08X, %u bytes", (unsigned)rs, (unsigned)size);
     if (out) return out;
     /* NTSTATUS-looking results (errors, 0) aren't a title ID. */
     if ((r & 0xC0000000u) == 0xC0000000u && (r >> 16) != 0xFFFE) return 0;

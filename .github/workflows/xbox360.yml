@@ -102,6 +102,8 @@ jobs:
           # and the title that ran before Raptua (Quit's "back"), xam.xex 0x1BE
           grep -q "XamLoaderGetPriorTitleId" xsdk/imports/imports.txt ||
             printf 'xam.xex       0x1BE  XamLoaderGetPriorTitleId\n' >> xsdk/imports/imports.txt
+          grep -q "XamLoaderGetLaunchDataSize" xsdk/imports/imports.txt ||
+            printf 'xam.xex       0x1A7  XamLoaderGetLaunchDataSize\n' >> xsdk/imports/imports.txt
       - name: Build libxsdk
         run: make -C xsdk -j$(nproc) build/libxsdk.a
       - name: Configure
