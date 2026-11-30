@@ -31,12 +31,14 @@ To leave, choose QUIT on the main menu (or press B there) and answer YES to
 goes to its default dashboard (Aurora or FreeStyle if DashLaunch makes it
 the default).
 
-By default QUIT goes back to whatever started Raptua: Aurora, wherever it
-lives and whatever its .xex is called. When Raptua starts, the console tells
-it the title ID of the title that ran before it; every .xex carries its
-title ID, so Raptua looks through the .xex files on the USB sticks and the
-hard drive (a few folders deep) for the one with that ID and keeps its path
-for QUIT. raptua.log says which title started Raptua and where its .xex is.
+By default QUIT goes back to whatever started Raptua, wherever it lives and
+whatever its .xex is called. The console keeps no path for that, so when
+Raptua starts it reads the title ID in every .xex on the USB sticks and the
+hard drive (a few folders deep) and goes back to the one with the ID the
+console gives for the title before it, or, when the console gives none (as
+on BadUpdate), the dashboard's (FFFE07D1, the ID custom dashboards run as).
+raptua.log lists every .xex it saw, with its ID, and which one QUIT will
+start.
 
 To leave somewhere else, give QUIT exit commands, tried in order:
 "back" (what started Raptua, found at start-up), "launch <path>" starts that .xex
