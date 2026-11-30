@@ -31,15 +31,15 @@ To leave, choose QUIT on the main menu (or press B there) and answer YES to
 goes to its default dashboard (Aurora or FreeStyle if DashLaunch makes it
 the default).
 
-By default QUIT goes back to Aurora. The console doesn't remember what
-started a title, so Raptua finds Aurora itself when it starts: a folder named
-like "Aurora" (any case, "Aurora 0.7b" too) with a default.xex in it, at the
-top of Usb0:, Usb1:, Usb2: or Hdd:, or one folder down (Usb0:\Apps\Aurora).
-That path is kept for QUIT; raptua.log says where it found it, or that it
-found none.
+By default QUIT goes back to whatever started Raptua: Aurora, wherever it
+lives and whatever its .xex is called. When Raptua starts, the console tells
+it the title ID of the title that ran before it; every .xex carries its
+title ID, so Raptua looks through the .xex files on the USB sticks and the
+hard drive (a few folders deep) for the one with that ID and keeps its path
+for QUIT. raptua.log says which title started Raptua and where its .xex is.
 
 To leave somewhere else, give QUIT exit commands, tried in order:
-"aurora" (the Aurora found at start-up), "launch <path>" starts that .xex
+"back" (what started Raptua, found at start-up), "launch <path>" starts that .xex
 (any homebrew .xex while BadUpdate / FreeMyXe's patches are in place; a
 missing file moves on to the next command) and "dashboard" ends the title
 (on BadUpdate the stock dashboard, where the softmod is gone). They come from
@@ -50,7 +50,8 @@ with just a path still means "launch" it). Drives: Usb0:, Usb1:, Usb2:, Hdd:,
 game: (the raptua folder) or a full \Device\... path.
 
 If QUIT doesn't get to Aurora, raptua.log (next to raptua.xex) has the story:
-the command line, the commands, where Aurora was found, each launch tried,
+the command line, the commands, which title started Raptua and where its
+.xex was found, each launch tried,
 and whether the console refused it ("came back: not launched").
 
 Settings (volumes, game speed) are saved next to raptua.xex.

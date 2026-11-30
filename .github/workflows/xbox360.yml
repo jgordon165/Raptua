@@ -99,6 +99,9 @@ jobs:
           # and its command line (--exit), xboxkrnl.exe's ExLoadedCommandLine variable
           grep -q "ExLoadedCommandLine" xsdk/imports/imports.txt ||
             printf 'xboxkrnl.exe  0x1AE  ExLoadedCommandLine                 variable\n' >> xsdk/imports/imports.txt
+          # and the title that ran before Raptua (Quit's "back"), xam.xex 0x1BE
+          grep -q "XamLoaderGetPriorTitleId" xsdk/imports/imports.txt ||
+            printf 'xam.xex       0x1BE  XamLoaderGetPriorTitleId\n' >> xsdk/imports/imports.txt
       - name: Build libxsdk
         run: make -C xsdk -j$(nproc) build/libxsdk.a
       - name: Configure

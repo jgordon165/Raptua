@@ -14,7 +14,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include "xsdk/display.h"
 #include "xsdk/gpu.h"
@@ -376,8 +375,14 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
     /* With the "\" first (a drive's top needs it), then without. */
     snprintf(path, sizeof path, "%s\\", kernel_dir);
     st = open_dir(path, &h);
-    if (!NT_SUCCESS(st)) st = open_dir(kernel_dir, &h);
-    if (!NT_SUCCESS(st)) return -1;
+    if (!NT_SUCCESS(st)) {
+        NTSTATUS st2 = open_dir(kernel_dir, &h);
+        if (!NT_SUCCESS(st2)) {
+            /* 0xC0000034 / 0xC000003A: no such drive or folder (no stick there). */
+            xsdk_log_write("exit: open folder %s: 0x%08X, without the \\: 0x%08X", kernel_dir, (unsigned)st, (unsigned)st2);
+            return -1;
+        }
+    }
     while (count < max && guard++ < 1024) {
         IO_STATUS_BLOCK io;
         uint32_t off = 0;
@@ -386,8 +391,12 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
         memset(buffer, 0, sizeof buffer);
         st = NtQueryDirectoryFile(h, 0, NULL, NULL, &io, (FILE_DIRECTORY_INFORMATION *)buffer, sizeof buffer,
                                   restart ? &all : NULL, restart);
+        if (!NT_SUCCESS(st)) {   /* no more (or an error): what we have */
+            if (st != STATUS_NO_MORE_FILES && st != STATUS_NO_SUCH_FILE)
+                xsdk_log_write("exit: list %s: 0x%08X after %d", kernel_dir, (unsigned)st, count);
+            break;
+        }
         restart = 0;
-        if (!NT_SUCCESS(st)) break;   /* no more (or an error): what we have */
         for (;;) {
             const FILE_DIRECTORY_INFORMATION *e = (const FILE_DIRECTORY_INFORMATION *)((const uint8_t *)buffer + off);
             uint32_t len = e->file_name_length;
@@ -404,18 +413,27 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
     return count;
 }
 
-int xp_file_exists(const char *kernel_path)
+/* xam.xex ordinal 0x1BE (added to xsdk's imports by the Xbox 360
+ * workflow): the title ID of the title that ran before this one. Called
+ * with a zeroed out-word as well, so either way of giving it back (the
+ * result, or written to the pointer) is caught; a wrong guess just matches
+ * no .xex. */
+uint32_t XamLoaderGetPriorTitleId(uint32_t *out);
+
+uint32_t xp_prior_title_id(void)
 {
-    ANSI_STRING name;
-    OBJECT_ATTRIBUTES attributes = { 0 };
-    FILE_NETWORK_OPEN_INFORMATION info;
-    size_t n = strlen(kernel_path);
-    name.length = (uint16_t)n;
-    name.maximum_length = (uint16_t)(n + 1);
-    name.pointer = kernel_path;
-    attributes.root_directory = kernel_path[0] == '\\' ? 0 : OB_DOS_DEVICES;
-    attributes.name = &name;
-    return NT_SUCCESS(NtQueryFullAttributesFile(&attributes, &info)) && !(info.attributes & FILE_ATTRIBUTE_DIRECTORY);
+    uint32_t out = 0, r = XamLoaderGetPriorTitleId(&out);
+    xsdk_log_write("exit: XamLoaderGetPriorTitleId: result %08X, out %08X", (unsigned)r, (unsigned)out);
+    if (out) return out;
+    /* NTSTATUS-looking results (errors, 0) aren't a title ID. */
+    if ((r & 0xC0000000u) == 0xC0000000u && (r >> 16) != 0xFFFE) return 0;
+    return r;
+}
+
+/* xsdk's C library takes kernel paths ("\\Device\\Mass0\\...") as they are. */
+int xp_host_path(const char *kernel_path, char *out, size_t out_bytes)
+{
+    return (size_t)snprintf(out, out_bytes, "%s", kernel_path) < out_bytes;
 }
 
 int xp_can_exit(void) { return 1; }
@@ -442,14 +460,13 @@ void xp_exit_title(int status)
     char commands[1024], target[512];
     const char *c = commands;
     int from_args = 0, r, closed = 0;
-    struct stat st;
     xp_audio_stop_feeder();
     d = __atomic_exchange_n(&driver, 0u, __ATOMIC_ACQ_REL);
     if (d) XAudioUnregisterRenderDriverClient(d);
     if (!xp_exit_commands(commands, sizeof commands, &from_args)) commands[0] = '\0';
     else xsdk_log_write("exit: commands from %s: %s", from_args ? "the command line" : "dashboard.txt", commands);
     while ((r = xp_exit_next(&c, target, sizeof target)) == XP_EXIT_LAUNCH) {
-        if (stat(target, &st) != 0 && !xp_file_exists(target)) {
+        if (!xp_file_exists(target)) {
             xsdk_log_write("exit: %s not found; next", target);
             continue;
         }

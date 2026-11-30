@@ -13,6 +13,7 @@
 #include "formats/swd.h"
 #include "formats/agx.h"
 #include "music.h"
+#include "xex_header.h"
 
 #include <cmath>
 
@@ -370,7 +371,27 @@ static void test_real_data(const std::string& dir) {
     CHECK(!txt.empty());
 }
 
+// The .xex header's title ID (platform/xenon/xex_header.h), as Quit's "back"
+// reads it on the Xbox 360.
+static void test_xex_header() {
+    std::vector<unsigned char> h(0x200, 0);
+    auto be = [&](size_t at, uint32_t v) { for (int i = 0; i < 4; ++i) h[at + size_t(i)] = uint8_t(v >> (24 - 8 * i)); };
+    std::memcpy(h.data(), "XEX2", 4);
+    be(0x14, 2);                                  // two optional headers
+    be(0x18, 0x00010100); be(0x1C, 0x1234);       // something else first
+    be(0x20, XEX_EXECUTION_INFO_KEY); be(0x24, 0x100);
+    be(0x100 + 12, 0xFFFE07D1);
+    CHECK(xex_title_id(h.data(), h.size()) == 0xFFFE07D1u);
+    CHECK(xex_execution_info_offset(h.data(), h.size()) == 0x100u);
+    CHECK(xex_title_id(h.data(), 0x108) == 0);    // execution info past the bytes read
+    CHECK(xex_execution_info_offset(h.data(), 0x108) == 0x100u);
+    h[0] = 'Y';
+    CHECK(xex_title_id(h.data(), h.size()) == 0); // not a XEX2
+    CHECK(xex_title_id(h.data(), 8) == 0);
+}
+
 int main(int argc, char** argv) {
+    test_xex_header();
     test_cipher();
     test_glb();
     test_pic();

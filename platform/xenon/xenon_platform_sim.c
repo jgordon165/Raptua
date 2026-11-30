@@ -46,7 +46,7 @@ int xp_init(void)
 const char *xp_root(void) { return root; }
 
 /* A kernel path as a folder in XENON_SIM_ROOT (see the top); 0 if not a drive. */
-static int host_path(const char *k, char *out, size_t n)
+int xp_host_path(const char *k, char *out, size_t n)
 {
     static const struct { const char *device, *folder; } map[] = {
         { "\\Device\\Mass0", "Mass0" }, { "\\Device\\Mass1", "Mass1" }, { "\\Device\\Mass2", "Mass2" },
@@ -71,7 +71,7 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
     DIR *d;
     struct dirent *e;
     int count = 0;
-    if (!host_path(kernel_dir, h, sizeof h) || !(d = opendir(h))) return -1;
+    if (!xp_host_path(kernel_dir, h, sizeof h) || !(d = opendir(h))) return -1;
     while (count < max && (e = readdir(d)) != NULL) {
         if (strlen(e->d_name) >= 64) continue;
         strcpy(names[count++], e->d_name);
@@ -80,12 +80,12 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
     return count;
 }
 
-int xp_file_exists(const char *kernel_path)
+uint32_t xp_prior_title_id(void)
 {
-    char h[1024];
-    struct stat st;
-    return host_path(kernel_path, h, sizeof h) && stat(h, &st) == 0 && S_ISREG(st.st_mode);
+    const char *s = getenv("XENON_SIM_PRIOR");
+    return s ? (uint32_t)strtoul(s, NULL, 16) : 0;
 }
+
 
 void xp_display_size(int *w, int *h)
 {
