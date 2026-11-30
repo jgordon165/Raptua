@@ -73,8 +73,15 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
     int count = 0;
     if (!xp_host_path(kernel_dir, h, sizeof h) || !(d = opendir(h))) return -1;
     while (count < max && (e = readdir(d)) != NULL) {
-        if (strlen(e->d_name) >= 64) continue;
-        strcpy(names[count++], e->d_name);
+        char full[1300];
+        struct stat st;
+        size_t len = strlen(e->d_name);
+        if (len >= 63) continue;
+        strcpy(names[count], e->d_name);
+        /* A folder's name ends in "\\" (xenon_platform.h). */
+        snprintf(full, sizeof full, "%s/%s", h, e->d_name);
+        if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) strcpy(names[count] + len, "\\");
+        ++count;
     }
     closedir(d);
     return count;

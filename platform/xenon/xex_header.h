@@ -6,7 +6,9 @@
  * security info offset, then the optional header count at 0x14 and that
  * many { key, value } pairs from 0x18. Key 0x00040006 is the execution
  * info, whose value is its offset: media ID, version, base version, then
- * the title ID. */
+ * the title ID. The module flags at 0x04 say what kind of module it is: a
+ * title, or a DLL (Aurora's plugins, say) or a patch, which aren't started
+ * on their own. A title with no execution info runs as title ID 0. */
 #ifndef RAPTUA_XEX_HEADER_H
 #define RAPTUA_XEX_HEADER_H
 
@@ -15,6 +17,8 @@
 #include <string.h>
 
 #define XEX_EXECUTION_INFO_KEY 0x00040006u
+#define XEX_MODULE_DLL 0x00000008u
+#define XEX_MODULE_PATCH 0x00000010u
 
 static inline uint32_t xex_be32(const unsigned char *p)
 {
@@ -31,6 +35,14 @@ static inline uint32_t xex_execution_info_offset(const unsigned char *h, size_t 
     for (i = 0; i < count && 0x18 + 8 * (size_t)i + 8 <= n; ++i)
         if (xex_be32(h + 0x18 + 8 * i) == XEX_EXECUTION_INFO_KEY) return xex_be32(h + 0x18 + 8 * i + 4);
     return 0;
+}
+
+/* Is this a XEX2 header of a module that can be started (not a DLL or a
+ * patch)? */
+static inline int xex_is_startable(const unsigned char *h, size_t n)
+{
+    if (n < 8 || memcmp(h, "XEX2", 4) != 0) return 0;
+    return (xex_be32(h + 4) & (XEX_MODULE_DLL | XEX_MODULE_PATCH)) == 0;
 }
 
 /* The title ID in a header's first n bytes (0 if it isn't there). */

@@ -385,6 +385,9 @@ static void test_xex_header() {
     CHECK(xex_execution_info_offset(h.data(), h.size()) == 0x100u);
     CHECK(xex_title_id(h.data(), 0x108) == 0);    // execution info past the bytes read
     CHECK(xex_execution_info_offset(h.data(), 0x108) == 0x100u);
+    CHECK(xex_is_startable(h.data(), h.size()));
+    be(4, XEX_MODULE_DLL);                        // a DLL (an Aurora plugin)
+    CHECK(!xex_is_startable(h.data(), h.size()));
     h[0] = 'Y';
     CHECK(xex_title_id(h.data(), h.size()) == 0); // not a XEX2
     CHECK(xex_title_id(h.data(), 8) == 0);
