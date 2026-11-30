@@ -105,9 +105,12 @@ int xp_dashboard_map(const char *in, char *out, size_t out_bytes);
  * xp_exit_prepare() at start-up logs the command line and Quit's commands,
  * and finds that title's .xex (xp_find_launcher: 1 and its kernel path):
  * xp_prior_title_id() is the title ID the console gives for it (0 if
- * none), matched against each .xex's header (xp_xex_title_id). The
+ * none: from Aurora, which runs as 0, that's the answer), matched
+ * against each .xex's header (xp_xex_info: 1 for a startable .xex, with
+ * its title ID). The
  * platform lists a folder by kernel path, a drive's top included
- * (xp_list_dir: up to max names of 63 bytes; -1 if it can't be opened),
+ * (xp_list_dir: up to max names of 63 bytes, a folder's ending in "\\";
+ * -1 if it can't be opened),
  * and says where the C library finds a kernel path's file (xp_host_path;
  * 0 if it can't); xenon_dashboard.c reads .xex headers (xex_header.h) and
  * checks files (xp_file_exists) through that. The stand-in keeps each
@@ -117,7 +120,7 @@ int xp_dashboard_map(const char *in, char *out, size_t out_bytes);
 void xp_exit_prepare(void);
 int xp_find_launcher(char *out, size_t out_bytes);
 uint32_t xp_prior_title_id(void);
-uint32_t xp_xex_title_id(const char *kernel_path);
+int xp_xex_info(const char *kernel_path, uint32_t *title_id);
 int xp_host_path(const char *kernel_path, char *out, size_t out_bytes);
 int xp_list_dir(const char *kernel_dir, char names[][64], int max);
 int xp_file_exists(const char *kernel_path);

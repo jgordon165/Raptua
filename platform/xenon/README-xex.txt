@@ -32,11 +32,11 @@ goes to its default dashboard (Aurora or FreeStyle if DashLaunch makes it
 the default).
 
 By default QUIT goes back to whatever started Raptua, wherever it lives and
-whatever its .xex is called. The console keeps no path for that, so when
-Raptua starts it reads the title ID in every .xex on the USB sticks and the
-hard drive (a few folders deep) and goes back to the one with the ID the
-console gives for the title before it, or, when the console gives none (as
-on BadUpdate), the dashboard's (FFFE07D1, the ID custom dashboards run as).
+whatever its .xex is called. The console keeps no path for that, only its
+title ID (Aurora runs as title 0). So when Raptua starts it reads the
+header of every .xex on the USB sticks and the hard drive (a few folders
+deep) and keeps the one with that ID, leaving out DLLs such as Aurora's
+plugins; where one folder has more than one, its default.xex goes first.
 raptua.log lists every .xex it saw, with its ID, and which one QUIT will
 start.
 

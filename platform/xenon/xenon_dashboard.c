@@ -143,16 +143,16 @@ static int commands_from_file(char *out, size_t out_bytes)
 }
 
 /* ---- the title that started Raptua ------------------------------------------
- * The console keeps no path for the title that launched this one. What it
- * can give is that title's ID (XamLoaderGetPriorTitleId; on a BadUpdate
- * console it gives 0). Every .xex carries its title ID in its header, so at
- * start-up Raptua walks the drives' .xex files (any name, any folder, a few
- * folders deep), logs each one's ID and path, and picks the one to go back
- * to ("back"):
- *   1. the .xex with the prior title's ID, if the console gave one;
- *   2. else a dashboard: the .xex carrying the dashboard title ID FFFE07D1,
- *      which custom dashboards run as (one, not Raptua).
- * The list in raptua.log shows what was there, if neither is found. */
+ * The console keeps no path for the title that launched this one, only its
+ * title ID (XamLoaderGetPriorTitleId). Started from Aurora that ID is 0:
+ * Aurora runs as title 0 (its .xex has no title ID of its own), so 0 is an
+ * answer, not "unknown". Every .xex carries its title ID in its header, so
+ * at start-up Raptua walks the drives' .xex files (any name, any folder, a
+ * few folders deep) and goes back ("back") to a startable .xex (not a DLL,
+ * such as Aurora's plugins, nor a patch) with the prior title's ID, other
+ * than Raptua's own. Where a folder has more than one, its default.xex
+ * (the name the console's loaders start) comes first. raptua.log lists
+ * every .xex seen, with its ID. */
 
 static const char *const drive_roots[] = {
     "\\Device\\Mass0", "\\Device\\Mass1", "\\Device\\Mass2", "\\Device\\Harddisk0\\Partition1",
@@ -186,19 +186,20 @@ int xp_file_exists(const char *kernel_path)
     return xp_host_path(kernel_path, h, sizeof h) && stat(h, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-uint32_t xp_xex_title_id(const char *kernel_path)
+int xp_xex_info(const char *kernel_path, uint32_t *title_id)
 {
     /* One read of the header's start; the execution info is nearly always
-     * in it, else one more read for that block. */
+     * in it, else one more read for that block. A title without execution
+     * info runs as title ID 0. */
     unsigned char h[4096], e[16];
     int n = read_at(kernel_path, 0, h, sizeof h);
-    uint32_t off, id;
-    if (n <= 0) return 0;
-    id = xex_title_id(h, (size_t)n);
-    if (id) return id;
+    uint32_t off;
+    *title_id = 0;
+    if (n <= 0 || !xex_is_startable(h, (size_t)n)) return 0;
+    *title_id = xex_title_id(h, (size_t)n);
     off = xex_execution_info_offset(h, (size_t)n);
-    if (!off || read_at(kernel_path, off, e, sizeof e) != (int)sizeof e) return 0;
-    return xex_be32(e + 12);
+    if (!*title_id && off && read_at(kernel_path, off, e, sizeof e) == (int)sizeof e) *title_id = xex_be32(e + 12);
+    return 1;
 }
 
 static int ends_with_nocase(const char *s, const char *tail)
@@ -210,81 +211,90 @@ static int ends_with_nocase(const char *s, const char *tail)
     return 1;
 }
 
-#define DASHBOARD_TITLE_ID 0xFFFE07D1u
 #define MAX_XEX 64
 
-static struct { uint32_t id; char path[256]; } xexes[MAX_XEX];
+static struct { uint32_t id; int is_default; char path[256]; } xexes[MAX_XEX];
 static int xex_count;
 
 /* Walks dir (a kernel path) and up to depth-1 folders down, noting every
- * .xex and its title ID in xexes. */
+ * startable .xex and its title ID in xexes. Folder names from xp_list_dir
+ * end in "\\". */
 static void walk(const char *dir, int depth)
 {
     static char names[4][64][64];   /* one list per depth: no deep stack */
     char sub[512], msg[700];
     int n, i;
     if (depth < 1 || depth > 4 || dirs_listed >= 300 || xex_count >= MAX_XEX) return;
-    n = xp_list_dir(dir, names[depth - 1], 64);   /* a file isn't a folder: -1 */
+    n = xp_list_dir(dir, names[depth - 1], 64);
     if (n < 0) {
-        if (depth == 4) { snprintf(msg, sizeof msg, "exit: can't list %s", dir); xp_log(msg); }
+        if (depth == 4) { snprintf(msg, sizeof msg, "exit: can't list %s (no drive there?)", dir); xp_log(msg); }
         return;
     }
     ++dirs_listed;
     for (i = 0; i < n && xex_count < MAX_XEX; ++i) {
         const char *name = names[depth - 1][i];
-        if (name[0] == '.' || !ends_with_nocase(name, ".xex")) continue;
+        uint32_t id;
+        size_t len = strlen(name);
+        if (name[0] == '.' || (len && name[len - 1] == '\\') || !ends_with_nocase(name, ".xex")) continue;
         if ((size_t)snprintf(sub, sizeof sub, "%s\\%s", dir, name) >= sizeof xexes[0].path) continue;
-        xexes[xex_count].id = xp_xex_title_id(sub);
+        if (!xp_xex_info(sub, &id)) {
+            snprintf(msg, sizeof msg, "exit: .xex -------- %s (a DLL or patch: skipped)", sub);
+            xp_log(msg);
+            continue;
+        }
+        xexes[xex_count].id = id;
+        xexes[xex_count].is_default = ends_with_nocase(name, "default.xex") && len == strlen("default.xex");
         strcpy(xexes[xex_count].path, sub);
-        snprintf(msg, sizeof msg, "exit: .xex %08X %s", (unsigned)xexes[xex_count].id, sub);
+        snprintf(msg, sizeof msg, "exit: .xex %08X %s", (unsigned)id, sub);
         xp_log(msg);
         ++xex_count;
     }
     if (depth > 1) {
         for (i = 0; i < n; ++i) {
-            const char *name = names[depth - 1][i];
-            if (name[0] == '.' || ends_with_nocase(name, ".xex")) continue;
-            if ((size_t)snprintf(sub, sizeof sub, "%s\\%s", dir, name) >= sizeof sub) continue;
+            char folder[64];
+            size_t len = strlen(names[depth - 1][i]);
+            if (!len || names[depth - 1][i][len - 1] != '\\') continue;
+            memcpy(folder, names[depth - 1][i], len - 1);
+            folder[len - 1] = '\0';
+            if (folder[0] == '.' || starts_with_nocase(folder, "system volume information")) continue;
+            if ((size_t)snprintf(sub, sizeof sub, "%s\\%s", dir, folder) >= sizeof sub) continue;
             walk(sub, depth - 1);
         }
     }
 }
 
-/* The first .xex noted with this ID, or -1. */
-static int xex_with(uint32_t id)
-{
-    int i;
-    for (i = 0; i < xex_count; ++i) if (id && xexes[i].id == id) return i;
-    return -1;
-}
-
 /* Finds the .xex of the title that started Raptua: 1 and its kernel path. */
 int xp_find_launcher(char *out, size_t out_bytes)
 {
-    uint32_t id = xp_prior_title_id();
+    const uint32_t id = xp_prior_title_id();
     size_t i;
-    int k = -1;
+    int k = -1, j, matches = 0;
     char msg[700];
     out[0] = '\0';
     back_id = id;
-    if (id == RAPTUA_TITLE_ID) id = 0;
-    snprintf(msg, sizeof msg, id ? "exit: started by title %08X" : "exit: the console didn't say what started Raptua (%08X)",
-             (unsigned)back_id);
+    snprintf(msg, sizeof msg, "exit: started by title %08X%s", (unsigned)id, id ? "" : " (Aurora runs as 0)");
     xp_log(msg);
+    if (id == RAPTUA_TITLE_ID) {
+        xp_log("exit: that's Raptua itself: nothing to go back to");
+        return 0;
+    }
     dirs_listed = 0;
     xex_count = 0;
     for (i = 0; i < sizeof drive_roots / sizeof drive_roots[0]; ++i) walk(drive_roots[i], 4);
-    if (id) k = xex_with(id);
-    if (k >= 0) {
-        snprintf(msg, sizeof msg, "exit: back goes to %s (the title that started Raptua)", xexes[k].path);
-    } else if ((k = xex_with(DASHBOARD_TITLE_ID)) >= 0) {
-        snprintf(msg, sizeof msg, "exit: back goes to %s (a dashboard, title %08X)", xexes[k].path, DASHBOARD_TITLE_ID);
-    } else {
-        snprintf(msg, sizeof msg, "exit: back has nowhere to go: %d .xex files in %d folders, none %s%s",
-                 xex_count, dirs_listed, id ? "with the prior title's ID or " : "", "a dashboard's (FFFE07D1)");
+    /* The first with the ID, a default.xex before any other. */
+    for (j = 0; j < xex_count; ++j) {
+        if (xexes[j].id != id) continue;
+        ++matches;
+        if (k < 0 || (xexes[j].is_default && !xexes[k].is_default)) k = j;
     }
+    if (k < 0) {
+        snprintf(msg, sizeof msg, "exit: back has nowhere to go: no startable .xex with title ID %08X (%d .xex in %d folders)",
+                 (unsigned)id, xex_count, dirs_listed);
+        xp_log(msg);
+        return 0;
+    }
+    snprintf(msg, sizeof msg, "exit: back goes to %s (title %08X; %d .xex with that ID)", xexes[k].path, (unsigned)id, matches);
     xp_log(msg);
-    if (k < 0) return 0;
     snprintf(out, out_bytes, "%s", xexes[k].path);
     return 1;
 }

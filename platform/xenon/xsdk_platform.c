@@ -378,8 +378,7 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
     if (!NT_SUCCESS(st)) {
         NTSTATUS st2 = open_dir(kernel_dir, &h);
         if (!NT_SUCCESS(st2)) {
-            /* 0xC0000034 / 0xC000003A: no such drive or folder (no stick there). */
-            xsdk_log_write("exit: open folder %s: 0x%08X, without the \\: 0x%08X", kernel_dir, (unsigned)st, (unsigned)st2);
+            (void)st2;   /* no such drive (no stick there) or folder: the caller says */
             return -1;
         }
     }
@@ -400,8 +399,10 @@ int xp_list_dir(const char *kernel_dir, char names[][64], int max)
         for (;;) {
             const FILE_DIRECTORY_INFORMATION *e = (const FILE_DIRECTORY_INFORMATION *)((const uint8_t *)buffer + off);
             uint32_t len = e->file_name_length;
-            if (len > 0 && len < 64 && count < max) {
+            if (len > 0 && len < 63 && count < max) {
                 memcpy(names[count], e->file_name, len);
+                /* A folder's name ends in "\\" (xenon_platform.h). */
+                if (e->attributes & FILE_ATTRIBUTE_DIRECTORY) names[count][len++] = '\\';
                 names[count][len] = '\0';
                 ++count;
             }

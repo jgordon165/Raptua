@@ -3,11 +3,11 @@
 # command line instead, which then wins over this file:
 #   raptua.xex --exit "launch Usb0:\Aurora\default.xex; dashboard")
 #
-#   back            go back to whatever started Raptua (Aurora, say),
-#                   found by title ID among the .xex files on the USB sticks
-#                   and the hard drive, whatever it's called and wherever it
-#                   is: the console's prior title, else the dashboard's ID.
-#                   raptua.log lists what it saw.
+#   back            go back to whatever started Raptua (Aurora, say): the
+#                   .xex on the USB sticks or the hard drive with the title
+#                   ID the console gives for it (Aurora runs as 0), whatever
+#                   it's called and wherever it is. raptua.log lists what it
+#                   saw.
 #   launch <path>   start that .xex in Raptua's place: Aurora, or any
 #                   homebrew (unsigned) .xex while the console's patches
 #                   (BadUpdate / FreeMyXe) are in place. If the file isn't
