@@ -61,7 +61,7 @@ M.COST = {
   [6] = 204950, [7] = 63500, [8] = 110000, [9] = 98200, [10] = 300750, [11] = 32250,
   [12] = 725000, [13] = 1750000, [14] = 950000, [15] = 78500, [16] = 400 * 25, [17] = 10000,
 }
-M.MAX = { [11] = 5 }          -- most you can carry (others: one)
+M.MAX = { [11] = 5, [15] = 5 }   -- most you can carry (others: one): megabombs, phase shields
 M.NAMES = {
   [11] = "MEGA BOMB", [15] = "PHASE SHIELD", [16] = "SHIELD ENERGY", [17] = "DAMAGE DETECTOR",
 }

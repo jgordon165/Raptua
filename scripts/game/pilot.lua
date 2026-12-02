@@ -112,8 +112,15 @@ end
 
 -- ---- play ---------------------------------------------------------------------------
 
+-- Phase shields carried (object 15) always have one up: a save from before
+-- that was kept (a used-up shield still listed as owned) drops the spent one.
+function M.tidy(p)
+  if p.items[15] and (p.super or 0) <= 0 then p.items[15] = nil end
+end
+
 -- Copies what the pilot owns onto a fresh player ship.
 function M.equip(p, player)
+  M.tidy(p)
   player.money = p.money
   player.items = {}
   for k, v in pairs(p.items) do player.items[tonumber(k)] = v end

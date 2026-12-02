@@ -73,6 +73,14 @@ function selftest()
   local b = setmetatable({ x = 150, y = 155, w = 32, h = 32 }, Player)
   Player.separate(a, b)
   assert(not util.overlap(a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h) and a.x < b.x)
+  -- Phase shields: one up takes the whole hit; a spent one is gone and the
+  -- next comes up; with none left, the shield takes hits.
+  local ps = setmetatable({ super = 100, items = { [15] = 2 }, shield = 100, dead = false, flash = 0 }, Player)
+  ps:hurt(150)
+  assert(ps.items[15] == 1 and ps.super == 100 and ps.shield == 100)
+  ps:hurt(30); assert(ps.super == 70 and ps.shield == 100)
+  ps:hurt(120); assert(ps.items[15] == nil and ps.super == 0 and ps.shield == 100)
+  ps:hurt(10); assert(ps.shield == 90)
   local level = require("game.level")
   a.x, b.x = level.X0 - 10, level.X0 - 6   -- against the left wall
   Player.separate(a, b)

@@ -78,10 +78,27 @@ function M:hit_tile(sx, sy, dmg)
   return { destroyed = true, bounty = fl.bounty, x = cx, y = cy }
 end
 
+-- The megabomb: dmg to every map tile on screen that can be hurt (the
+-- original's TILE_DamageAll). Returns hit_tile's results for them.
+function M:damage_all(dmg)
+  local out = {}
+  local first = math.max(0, math.floor(self.cam / TILE))
+  local last = math.min(H - 1, math.floor((self.cam + M.VIEW_H) / TILE))
+  for row = first, last do
+    for col = 0, W - 1 do
+      local r = self:hit_tile(M.X0 + col * TILE + TILE / 2, row * TILE + TILE / 2 - self.cam, dmg)
+      if r then out[#out + 1] = r end
+    end
+  end
+  return out
+end
+
 -- World y -> screen y.
 function M:sy(wy) return wy - self.cam end
 
-function M:draw()
+-- dx: the map shifted sideways (the megabomb's shake).
+function M:draw(dx)
+  dx = dx or 0
   local first = math.floor(self.cam / TILE)
   local last = math.min(H - 1, math.floor((self.cam + M.VIEW_H) / TILE))
   rap.clip(M.X0, 0, W * TILE, M.VIEW_H)
@@ -90,7 +107,7 @@ function M:draw()
     for col = 0, W - 1 do
       local c = self.cells[row * W + col + 1]
       local base = self.tile_base[c[2]]
-      if base then rap.pic(base + 1 + c[1], M.X0 + col * TILE, y) end
+      if base then rap.pic(base + 1 + c[1], M.X0 + col * TILE + dx, y) end
     end
   end
   rap.clip()

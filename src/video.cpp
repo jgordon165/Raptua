@@ -130,10 +130,17 @@ void Window::present(const Screen& s) {
     if (headless_ || !tex_) return;
     std::array<uint32_t, 256> lut;
     int f = int(std::clamp(s.fade, 0.0f, 1.0f) * 256.0f);
+    // The megabomb's flash: every colour part-way to the original's white
+    // (VGA 63, 60, 60), as its palette fade does.
+    const int fl = int(std::clamp(s.flash, 0.0f, 1.0f) * 256.0f);
+    const int white[3] = {252, 240, 240};
     for (int i = 0; i < 256; ++i) {
-        uint32_t r = uint32_t(s.pal[size_t(i * 3)] * f >> 8);
-        uint32_t g = uint32_t(s.pal[size_t(i * 3 + 1)] * f >> 8);
-        uint32_t b = uint32_t(s.pal[size_t(i * 3 + 2)] * f >> 8);
+        int c[3];
+        for (int k = 0; k < 3; ++k) {
+            int v = s.pal[size_t(i * 3 + k)];
+            c[k] = (v + ((white[k] - v) * fl >> 8)) * f >> 8;
+        }
+        uint32_t r = uint32_t(c[0]), g = uint32_t(c[1]), b = uint32_t(c[2]);
         lut[size_t(i)] = 0xFF000000u | r << 16 | g << 8 | b;
     }
     // Converted into our own buffer, then one SDL_UpdateTexture: the path

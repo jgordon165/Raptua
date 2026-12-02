@@ -242,15 +242,6 @@ function M:collide_player(player, shots)
   end
 end
 
--- Megabomb: heavy damage to everything in the air on screen, and clears
--- enemy shots.
-function M:megabomb(shots, player, bonus)
-  for _, e in ipairs(self.list) do
-    if not e.dead and not e.def.ground and e.y + e.h > 0 then self:damage(e, 50, player, shots, bonus) end
-  end
-  for _, s in ipairs(shots.enemy) do s.dead = true end
-end
-
 function M:draw(ground)
   local white = util.color(255, 255, 255)
   for _, e in ipairs(self.list) do

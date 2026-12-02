@@ -62,6 +62,7 @@ end
 
 function M.enter(arg)
   M.pilot = arg.pilot
+  pilot.tidy(M.pilot)
   M.win = swd.open("STORE_SWD")
   M.mode, M.pos = "buy", 1
   M.stack = {}
@@ -83,7 +84,10 @@ local function deal()
     if p.money < price then say("NOT ENOUGH MONEY"); return end
     p.money = p.money - price
     if n == 16 then p.shield = math.min(100, (p.shield or 0) + lot(n))
-    elseif n == weapons.SUPER_SHIELD then p.super = 100; p.items[n] = 1
+    elseif n == weapons.SUPER_SHIELD then
+      -- Phase shields stack (up to five); the first one bought is up at once.
+      p.items[n] = owned(p, n) + 1
+      if (p.super or 0) <= 0 then p.super = 100 end
     else p.items[n] = owned(p, n) + lot(n) end
     if not p.special and n >= weapons.FIRST_SPECIAL and n <= weapons.LAST_SPECIAL and n ~= weapons.MEGABOMB then
       p.special = n
@@ -92,7 +96,7 @@ local function deal()
     p.money = p.money + price // 2
     p.items[n] = owned(p, n) - 1
     if p.items[n] <= 0 then p.items[n] = nil end
-    if n == weapons.SUPER_SHIELD then p.super = 0 end
+    if n == weapons.SUPER_SHIELD and not p.items[n] then p.super = 0 end
     if p.special == n then p.special = nil end
   end
   rap.play(M.snd_buy, 0.8)

@@ -112,10 +112,20 @@ end
 function M:hurt(n)
   if self.dead then return end
   if self.autofire then self.flash = 6; return end   -- autoplay/demo: can't die
-  local absorbed = math.min(self.super, n)
-  self.super, n = self.super - absorbed, n - absorbed
-  self.shield = self.shield - n
   self.flash = 6
+  -- Phase shields (object 15) take the whole hit while one is up, as in
+  -- the original; one that runs out is gone, and the next carried (up to
+  -- five) comes up at full strength.
+  if self.super > 0 then
+    self.super = self.super - n
+    if self.super < 0 then
+      local left = (self.items[15] or 1) - 1
+      self.items[15] = left > 0 and left or nil
+      self.super = left > 0 and 100 or 0
+    end
+    return
+  end
+  self.shield = self.shield - n
   if self.shield <= 0 then self.shield = 0; self.dead = true end
 end
 

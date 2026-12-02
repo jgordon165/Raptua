@@ -83,7 +83,9 @@ local function apply(self, player, n)
   elseif n == weapons.ENERGY then
     player.shield = math.min(player.max_shield, player.shield + player.max_shield // 4)
   elseif n == weapons.SUPER_SHIELD then
-    player.super = 100
+    -- One more phase shield (up to five); up at once if none was.
+    player.items[n] = math.min(5, (player.items[n] or 0) + 1)
+    if player.super <= 0 then player.super = 100 end
   elseif n == weapons.MEGABOMB then
     player.items[n] = math.min(5, (player.items[n] or 0) + 1)
   else
