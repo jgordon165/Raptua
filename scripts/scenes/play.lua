@@ -78,7 +78,14 @@ function M.enter(arg)
   music.wave(M.sector, M.map)
   M.snd_warn = rap.sound("WARN_FX")
   M.snd_crash = rap.sound("CRASH_FX")
-  M.snd_bomb = rap.sound("EXPLO2_FX")
+  M.snd_gun = rap.sound("GUN_FX")
+  M.snd_gexplo = rap.sound("GEXPLO_FX")
+  M.snd_airexplo = rap.sound("EXPLO_FX")
+  M.mega_frames = util.frames("MEGABM_BLK")
+  M.megas = {}        -- megabombs in flight
+  M.flash_t = nil     -- game frames into a megabomb's flash and shake
+  M.shake = 0
+  rap.flash(0)
   M.snd_swep = rap.sound("SWEP_FX")
   M.snd_boss = rap.sound("BOSS_FX")
   M.snd_flyby = rap.sound("FLYBY_FX")
@@ -89,7 +96,7 @@ function M.enter(arg)
   rap.grab_mouse(not rap.headless())
 end
 
-function M.leave() rap.grab_mouse(false); rap.fade(1); util.take_pad(false); rap.pad_keys_first_only(false); util.pad_port = 0 end
+function M.leave() rap.grab_mouse(false); rap.fade(1); rap.flash(0); util.take_pad(false); rap.pad_keys_first_only(false); util.pad_port = 0 end
 
 -- The ships in play (one, or two in co-op).
 local function ships()
@@ -102,6 +109,81 @@ local function lost()
   return M.player.dead and (not M.p2 or M.p2.dead)
 end
 
+-- ---- megabomb -----------------------------------------------------------------
+-- As the original's (S_MEGA_BOMB): the bomb (MEGABM_BLK, four frames) flies
+-- from the ship to the middle of the screen's upper part (160, 75), two
+-- pixels a game frame, and goes off there: every enemy shot is gone, every
+-- enemy takes 50 damage (ground ones too), every map tile on screen that
+-- can be hurt takes 20, the screen flashes white and fades back over 20 game
+-- frames while the map shakes, with the ground and air explosion sounds.
+local MEGA_TARGET_X, MEGA_TARGET_Y, MEGA_SPEED = 160, 75, 2
+local MEGA_DMG, MEGA_TILE_DMG, FLASH_FRAMES = 50, 20, 20
+local SHAKES = { -4, 4, -3, 3, -2, 2, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, 0, 0 }
+
+local function launch_megabomb(pl)
+  pl.items[Weapons.MEGABOMB] = pl:bombs() - 1
+  M.megas[#M.megas + 1] = { x = pl.x + pl.w / 2, y = pl.y + pl.h / 2, owner = pl, t = 0 }
+  rap.play(M.snd_gun, 1.0)
+end
+
+M.launch_megabomb = launch_megabomb   -- (for tests and tools)
+
+local function megabomb_off(owner)
+  for _, s in ipairs(M.shots.enemy) do s.dead = true end
+  for _, t in ipairs(M.level:damage_all(MEGA_TILE_DMG)) do
+    if t.destroyed then
+      owner.money = owner.money + t.bounty
+      M.shots:ground_explode(t.x, t.y)
+    end
+  end
+  for _, e in ipairs(M.enemies.list) do
+    if not e.dead then M.enemies:damage(e, MEGA_DMG, owner, M.shots, M.bonus) end
+  end
+  rap.play(M.snd_gexplo, 1.0)
+  rap.play(M.snd_airexplo, 1.0)
+  M.flash_t, M.shake = 0, SHAKES[1]
+  rap.flash(1)
+end
+
+-- One game frame of the bombs in flight, and of the flash.
+local function step_megabombs()
+  -- The flash first, so a bomb going off this frame shows it at full white.
+  if M.flash_t then
+    M.flash_t = M.flash_t + 1
+    if M.flash_t >= FLASH_FRAMES then
+      M.flash_t, M.shake = nil, 0
+      rap.flash(0)
+    else
+      rap.flash(1 - M.flash_t / FLASH_FRAMES)
+      M.shake = SHAKES[M.flash_t + 1] or 0
+    end
+  end
+  local j = 1
+  for i = 1, #M.megas do
+    local b = M.megas[i]
+    b.t = b.t + 1
+    local dx, dy = MEGA_TARGET_X - b.x, MEGA_TARGET_Y - b.y
+    local d = math.sqrt(dx * dx + dy * dy)
+    if d <= MEGA_SPEED then
+      megabomb_off(b.owner)
+    else
+      b.x, b.y = b.x + dx / d * MEGA_SPEED, b.y + dy / d * MEGA_SPEED
+      M.megas[j] = b; j = j + 1
+    end
+  end
+  for i = j, #M.megas do M.megas[i] = nil end
+end
+
+local function draw_megabombs()
+  local f = M.mega_frames
+  if #f == 0 then return end
+  for _, b in ipairs(M.megas) do
+    local pic = f[b.t % #f + 1]
+    local w, h = rap.pic_info(pic)
+    rap.pic(pic, math.floor(b.x - w / 2), math.floor(b.y - h / 2))
+  end
+end
+
 -- A ship's own controls, read every tick: special-weapon select and megabomb.
 local function buttons(pl)
   if pl.dead then return end
@@ -109,11 +191,7 @@ local function buttons(pl)
     rap.play(M.snd_swep, 0.7)
     M.bonus.message, M.bonus.message_t = Weapons.LIB[pl.special].name, 50
   end
-  if pl.input.pressed("bomb") and pl:bombs() > 0 then
-    pl.items[Weapons.MEGABOMB] = pl:bombs() - 1
-    M.enemies:megabomb(M.shots, pl, M.bonus)
-    rap.play(M.snd_bomb, 1.0)
-  end
+  if pl.input.pressed("bomb") and pl:bombs() > 0 then launch_megabomb(pl) end
 end
 
 -- Called by the main menu's RETURN: back to the wave where it was.
@@ -138,6 +216,7 @@ function M.update()
   -- Esc (START on a pad / the Xbox 360) opens the main menu over the game,
   -- with RETURN, as in the original.
   if rap.pressed("Escape") or rap.pressed("pad_start") then
+    rap.flash(0)   -- a megabomb's flash doesn't whiten the menu (it picks up on return)
     scenes.push(require("scenes.mainmenu"), { resume = M })
     return
   end
@@ -189,10 +268,7 @@ function M.update()
       pl.bank = r.bank - 3
       if r.special and not M.demo_special then pl:next_special(Weapons.FIRST_SPECIAL, Weapons.LAST_SPECIAL) end
       M.demo_special = r.special
-      if r.bomb and not M.demo_bomb and pl:bombs() > 0 then
-        pl.items[Weapons.MEGABOMB] = pl:bombs() - 1
-        M.enemies:megabomb(M.shots, pl, M.bonus)
-      end
+      if r.bomb and not M.demo_bomb and pl:bombs() > 0 then launch_megabomb(pl) end
       M.demo_bomb = r.bomb
       if r.fire then M.weapons:fire_all(pl, M.enemies) end
     else
@@ -228,6 +304,7 @@ function M.update()
     if M.enemies:boss_present() and not rap.sound_playing(M.snd_boss) then rap.play(M.snd_boss, 0.8) end
     M.weapons:step(pl, M.enemies, M.shots, lv, M.bonus)
     if p2 then M.weapons2:step(p2, M.enemies, M.shots, lv, M.bonus) end
+    step_megabombs()
     M.shots:update(scroll)
     M.bonus:update(scroll, pl, p2)
     for _, s in ipairs(ships()) do M.enemies:collide_player(s, M.shots) end
@@ -355,7 +432,7 @@ end
 function M.moving()
   local w = M.weapons
   local t = { M.enemies.list, M.shots.player, M.shots.enemy, M.shots.fx, M.bonus.list,
-              w.shots or {}, w.puffs or {}, w.smoke or {} }
+              w.shots or {}, w.puffs or {}, w.smoke or {}, M.megas }
   local w2 = M.weapons2
   if w2 then
     t[#t + 1] = w2.shots or {}; t[#t + 1] = w2.puffs or {}; t[#t + 1] = w2.smoke or {}
@@ -395,7 +472,7 @@ end
 
 function M.draw_scene()
   rap.clear(0)
-  M.level:draw()
+  M.level:draw(M.shake)
   rap.clip(Level.X0, 0, 288, rap.H)
   M.enemies:draw(true)
   M.shots:draw_ground_fx()
@@ -404,6 +481,7 @@ function M.draw_scene()
   M.player:draw()
   M.weapons:draw(M.player)
   if M.p2 then M.p2:draw(); M.weapons2:draw(M.p2) end
+  draw_megabombs()
   M.shots:draw()
   rap.clip()
   hud()

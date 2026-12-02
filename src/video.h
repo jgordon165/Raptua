@@ -21,6 +21,7 @@ public:
     std::array<uint8_t, kScreenW * kScreenH> px{};
     Palette pal{};
     float fade = 1.0f;   // 0 = black, 1 = full palette
+    float flash = 0.0f;  // 0 = none, 1 = all white (the megabomb's flash)
     Clip clip;
 
 private:

@@ -126,7 +126,7 @@ Apogee logo `APOGEE`, intro `RINTRO`, main menu `MAINMENU` (`RINTRO` when opened
 - **New Mission** opens registration (`REGISTER_SWD`): name, callsign and one of four photos, then the difficulty. **Load Mission** opens the pilot list (`LOAD_SWD`). Both lead to the hangar.
 - **Hangar** (`HANGAR_SWD`): four view areas (type 11 fields): fly a mission, the supply room, main menu, save. The selection starts on the supply room.
 - **Ship computer** (`SHIPCOMP_SWD`): pick a sector (each needs its data file: `FILE0001.GLB` for sector 1, `FILE0002/3.GLB` for 2 and 3), or auto-select the first one not cleared. Its three buttons toggle lights that switch on the secret enemies (actor levels 0–2). `LOADCOMP_SWD` shows the sector and wave while the mission loads.
-- **Store** (`STORE_SWD`): buy and sell modes, previous/next, accept. Object *n*'s description is `ITEMnn_TXT`. Selling pays half the price. Energy is sold in lots of 25 shield points and megabombs one at a time (up to 5). The shareware store sells objects 0–4, 6–8, 11, 12 and 15–17.
+- **Store** (`STORE_SWD`): buy and sell modes, previous/next, accept. Object *n*'s description is `ITEMnn_TXT`. Selling pays half the price. Energy is sold in lots of 25 shield points, megabombs and phase shields one at a time (up to 5 each; as in the original, phase shields stack: one is up at a time, at 100, and takes whole hits; a spent one is gone and the next comes up). The shareware store sells objects 0–4, 6–8, 11, 12 and 15–17.
 - After each wave the pilot lands back at the hangar. Raptua saves pilots in its own format (`pilotN.lua` in the preferences folder), not the original's.
 
 ## Difficulty (known)

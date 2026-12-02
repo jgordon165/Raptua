@@ -172,6 +172,14 @@ int l_palette_rgb(lua_State* L) {   // index -> r, g, b  (or set with r, g, b)
     return 3;
 }
 
+// flash([amount]): 0 none .. 1 all white, over the fade (the megabomb).
+int l_flash(lua_State* L) {
+    auto* e = E(L);
+    if (lua_gettop(L) >= 1) e->screen.flash = float(luaL_checknumber(L, 1));
+    lua_pushnumber(L, e->screen.flash);
+    return 1;
+}
+
 int l_fade(lua_State* L) {
     auto* e = E(L);
     if (lua_gettop(L) >= 1) e->screen.fade = float(luaL_checknumber(L, 1));
@@ -598,7 +606,7 @@ void register_lua_api(lua_State* L, Engine* e) {
         {"have_data", l_have_data}, {"data_error", l_data_error}, {"data_dir", l_data_dir}, {"data_file", l_data_file},
         {"find", l_find}, {"item", l_item}, {"item_count", l_item_count}, {"file_count", l_file_count},
         {"read", l_read},
-        {"palette", l_palette}, {"palette_rgb", l_palette_rgb}, {"fade", l_fade},
+        {"palette", l_palette}, {"palette_rgb", l_palette_rgb}, {"fade", l_fade}, {"flash", l_flash},
         {"clear", l_clear}, {"rect", l_rect}, {"shade", l_shade}, {"agx", l_agx}, {"pixel", l_pixel}, {"clip", l_clip},
         {"pic", l_pic}, {"pic_info", l_pic_info}, {"pic_hit", l_pic_hit},
         {"text", l_text}, {"sys_text", l_sys_text}, {"text_size", l_text_size},
