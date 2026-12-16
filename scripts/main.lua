@@ -85,7 +85,20 @@ function selftest()
   a.x, b.x = level.X0 - 10, level.X0 - 6   -- against the left wall
   Player.separate(a, b)
   assert(not util.overlap(a.x, a.y, a.w, a.h, b.x, b.y, b.w, b.h))
-  assert(util.p2 and util.p2.held and util.p1.pressed)
+  assert(util.p2 and util.p2.held and util.p1.pressed and util.players[4].pressed and util.players[1] == util.p1)
+  -- Ship colours: four players, all different.
+  local sc = require("game.shipcolors")
+  assert(sc.step(1, 1, { [2] = true, [3] = true }) == 4)
+  -- Co-op setting: OFF -> up to 2 -> 3 -> 4 -> OFF; ships capped by it.
+  local st = require("core.settings")
+  local c0, m0 = st.coop, st.coop_max
+  local save0 = st.save; st.save = function() end
+  st.coop = false; st.cycle_coop(1); assert(st.coop and st.coop_max == 2)
+  st.cycle_coop(1); st.cycle_coop(1); assert(st.coop_max == 4)
+  assert(st.ships_for(3) == 3 and st.ships_for(nil) == 1)
+  st.coop_max = 2; assert(st.ships_for(4) == 2)
+  st.cycle_coop(-1); assert(not st.coop and st.ships_for(4) == 1)
+  st.coop, st.coop_max, st.save = c0, m0, save0
   -- Ship colours: the two players' never match; red paint is recognised.
   local shipcolors = require("game.shipcolors")
   assert(shipcolors.step(1, 1, 2) == 3 and shipcolors.step(2, -1, 1) == #shipcolors.LIST)

@@ -76,8 +76,9 @@ end
 --                  game itself is unchanged
 --   MUSIC TEMPO    the music a little faster: +3, +6, +10 or +15% (the
 --                  sequencer's clock; the pitch stays)
---   TWO PLAYERS    co-op: a second controller flies a second ship in the
---                  missions, on player one's pilot (scenes/play.lua)
+--   CO-OP PLAYERS  OFF, or up to 2, 3 or 4 players: controllers two to four
+--                  fly more ships in the missions, on player one's pilot
+--                  (scenes/play.lua); a new campaign asks how many
 --   GAME SPEED     game frames a second (the original's 3, 4 or 5 vertical
 --                  blanks per frame; also F5 on the main menu)
 --   KEYBOARD / CONTROLLER  the key or button setup
@@ -94,7 +95,7 @@ function M.advanced()
 
   local function label(r)
     if r == "smooth" then return "SMOOTH MOTION", settings.smooth and "ON (60 FPS)" or "OFF" end
-    if r == "coop" then return "TWO PLAYERS (CO-OP)", settings.coop and "ON" or "OFF" end
+    if r == "coop" then return "CO-OP PLAYERS", settings.coop and ("UP TO %d"):format(settings.coop_max) or "OFF" end
     if r == "tempo" then return "MUSIC TEMPO", settings.tempo == 100 and "ORIGINAL" or ("+%d%%"):format(settings.tempo - 100) end
     if r == "speed" then return settings.cadence_label(), "" end
     if r == "controls" then return controls.kind() == "pad" and "CONTROLLER SETUP" or "KEYBOARD SETUP", "" end
@@ -110,8 +111,7 @@ function M.advanced()
       settings.smooth = not settings.smooth
       settings.apply(); settings.save()
     elseif r == "coop" then
-      settings.coop = not settings.coop
-      settings.save()
+      settings.cycle_coop(dir)
     elseif r == "tempo" then
       settings.cycle_tempo(dir)
     elseif r == "speed" then
@@ -304,43 +304,54 @@ local function list_window(title, rows, back, opts)
   return d
 end
 
--- New campaign, co-op on (Options > ADVANCED > TWO PLAYERS): ONE PLAYER or
--- TWO PLAYERS. pick(1|2), or pick(nil) on back.
-function M.players(pick)
-  local rows = {
-    { label = function() return "ONE PLAYER" end, change = function() pick(1); return true end },
-    { label = function() return "TWO PLAYERS (CO-OP)" end, change = function() pick(2); return true end },
-  }
+-- New campaign, co-op on (Options > ADVANCED > CO-OP PLAYERS): one player
+-- up to `max` (2..4). pick(n), or pick(nil) on back.
+local NUMBERS = { "ONE PLAYER", "TWO PLAYERS", "THREE PLAYERS", "FOUR PLAYERS" }
+function M.players(pick, max)
+  local rows = {}
+  for n = 1, max or 2 do
+    rows[n] = { label = function() return NUMBERS[n] .. (n > 1 and " (CO-OP)" or "") end,
+                change = function() pick(n); return true end }
+  end
   return list_window("HOW MANY PLAYERS?", rows, function() pick(nil) end, { w = 200, row = 2 })
 end
 
--- Two-player campaign: each player's ship colour (game/shipcolors.lua),
--- never the same; the two ships are shown in them. pick({ c1, c2 }), or
--- pick(nil) on back.
-function M.ship_colors(pick, start)
+-- Co-op campaign: each player's ship colour (game/shipcolors.lua), all
+-- different; the ships are shown in them. pick({ c1, .. cn }), or pick(nil)
+-- on back.
+function M.ship_colors(pick, n, start)
   local shipcolors = require("game.shipcolors")
-  local c = { (start or shipcolors.DEFAULT)[1], (start or shipcolors.DEFAULT)[2] }
+  n = n or 2
+  local c = {}
+  for i = 1, n do c[i] = (start or shipcolors.DEFAULT)[i] or shipcolors.DEFAULT[i] end
   local frames = util.frames("LPLAYER_PIC")
+  local function others(i)
+    local t = {}
+    for k = 1, n do if k ~= i then t[c[k]] = true end end
+    return t
+  end
   local function row(i)
     return {
       cycle = true,
       label = function()
         return ("PLAYER %d"):format(i), shipcolors.LIST[c[i]].name, shipcolors.swatch(c[i])
       end,
-      change = function(dir) c[i] = shipcolors.step(c[i], dir, c[3 - i]) end,
+      change = function(dir) c[i] = shipcolors.step(c[i], dir, others(i)) end,
     }
   end
-  local rows = { row(1), row(2),
-    { label = function() return "START" end, change = function() pick({ c[1], c[2] }); return true end } }
+  local rows = {}
+  for i = 1, n do rows[i] = row(i) end
+  rows[n + 1] = { label = function() return "START" end,
+                  change = function() local out = {}; for i = 1, n do out[i] = c[i] end; pick(out); return true end }
   local SHIP_H = #frames > 0 and 40 or 0
   return list_window("SHIP COLOURS", rows, function() pick(nil) end, {
-    w = 200, extra_h = SHIP_H,
+    w = 220, extra_h = SHIP_H,
     extra = function(_, X, Y, W)
       if #frames == 0 then return end
       local f = frames[math.min(4, #frames)]   -- wings level
       local fw = rap.pic_info(f)
-      for i = 1, 2 do
-        local x = X + W * i // 3 - fw // 2
+      for i = 1, n do
+        local x = X + W * i // (n + 1) - fw // 2
         rap.pic(f, x, Y, 0, -1, shipcolors.lut(c[i]))
         local lw = rap.text_size("FONT2_FNT", tostring(i))
         rap.text("FONT2_FNT", tostring(i), x + fw // 2 - lw // 2, Y + 32, -1)

@@ -1,9 +1,9 @@
 -- New pilot: the original REGISTER_SWD window. Type a name and a callsign,
 -- click the photo to change it, then sign in (the registration desk) to
 -- pick a difficulty and go to the hangar. The exit strip goes back.
--- With co-op on (Options > ADVANCED > TWO PLAYERS), after the difficulty:
--- one player or two, and for two, each player's ship colour; the pilot
--- keeps both (`players`, `colors`).
+-- With co-op on (Options > ADVANCED > CO-OP PLAYERS), after the difficulty:
+-- how many players (one up to the setting's 2..4), and for more than one,
+-- each player's ship colour; the pilot keeps both (`players`, `colors`).
 local scenes = require("core.scenes")
 local swd = require("ui.swd")
 local dialogs = require("ui.dialogs")
@@ -54,15 +54,16 @@ local function sign_in()
   end
   M.stack[#M.stack + 1] = dialogs.difficulty(function(d)
     if d == nil then return end
-    if not require("core.settings").coop then create(d); return end
+    local settings = require("core.settings")
+    if not settings.coop then create(d); return end
     -- Each window opens once the one before has closed (the stack's top).
     M.next = dialogs.players(function(n)
       if n == nil then return end   -- back: the registration window again
       if n == 1 then create(d, 1); return end
       M.next = dialogs.ship_colors(function(c)
-        if c then create(d, 2, c) end
-      end)
-    end)
+        if c then create(d, n, c) end
+      end, n)
+    end, settings.coop_max)
   end)
 end
 

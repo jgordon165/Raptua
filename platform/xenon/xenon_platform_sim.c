@@ -4,9 +4,9 @@
  *   XENON_SIM_SIZE   the "TV" size, WxH (default 1280x720)
  *   XENON_SIM_PAD    button presses, "frame:button ..." (buttons: up down left
  *                    right a b x y lb rb start back lt rt), each held 2 frames;
- *                    "n-m:button" holds it from frame n to m. A "2" before the
- *                    button ("2a", "2left") is the second pad's (co-op), which
- *                    is plugged in once the script names one.
+ *                    "n-m:button" holds it from frame n to m. A "2", "3" or
+ *                    "4" before the button ("2a", "3left") is that pad's
+ *                    (co-op), which is plugged in once the script names one.
  *   XENON_SIM_SHOT   "frame:file.bmp ...": saves those presented frames
  *   XENON_SIM_FRAMES quits after that many presented frames
  * The console's drives are folders in XENON_SIM_ROOT: "Mass0".."Mass2" for
@@ -25,7 +25,7 @@ static int started;
 static char root[512] = "./";
 static int tv_w = 1280, tv_h = 720;
 static long frames;
-static xp_pad pad, pad2;
+static xp_pad pads[4];
 static uint64_t audio_bytes_submitted;
 static uint64_t audio_start;
 static int audio_on;
@@ -179,16 +179,19 @@ static void read_pad(xp_pad *d, const char *pre)
 void xp_poll(void)
 {
     const char *script = getenv("XENON_SIM_PAD");
-    read_pad(&pad, "");
-    pad.connected = 1;
-    read_pad(&pad2, "2");
-    pad2.connected = script && (strstr(script, ":2") != NULL);
+    int i;
+    read_pad(&pads[0], "");
+    pads[0].connected = 1;
+    for (i = 1; i < 4; ++i) {
+        char pre[2] = { (char)('1' + i), 0 }, tag[3] = { ':', (char)('1' + i), 0 };
+        read_pad(&pads[i], pre);
+        pads[i].connected = script && strstr(script, tag) != NULL;
+    }
 }
 
 void xp_get_pad(int port, xp_pad *out)
 {
-    if (port == 0) *out = pad;
-    else if (port == 1) *out = pad2;
+    if (port >= 0 && port < 4) *out = pads[port];
     else memset(out, 0, sizeof *out);
 }
 

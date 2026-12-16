@@ -154,21 +154,29 @@ end
 
 -- One game frame. `scroll` is how far the map moved this frame (0 or 1).
 -- player2: co-op's second ship; each enemy goes after the nearer live one.
-local function target(e, a, b)
-  if not b or b.dead then return a end
-  if a.dead then return b end
+-- The live ship nearest e (the first ship if none is alive).
+local function target(e, ships)
   local ex, ey = e.x + e.w / 2, e.y + e.h / 2
-  local function d2(p) local dx, dy = p.x + p.w / 2 - ex, p.y + p.h / 2 - ey; return dx * dx + dy * dy end
-  return d2(b) < d2(a) and b or a
+  local best, bd = ships[1], math.huge
+  for _, p in ipairs(ships) do
+    if not p.dead then
+      local dx, dy = p.x + p.w / 2 - ex, p.y + p.h / 2 - ey
+      local d = dx * dx + dy * dy
+      if d < bd then best, bd = p, d end
+    end
+  end
+  return best
 end
 
-function M:step(scroll, player, shots, player2)
-  local first = player
+-- ships: the player's ship, or co-op's list of them; each enemy goes after
+-- the nearest live one.
+function M:step(scroll, ships, shots)
+  if ships.x then ships = { ships } end
   local j = 1
   for i = 1, #self.list do
     local e = self.list[i]
     local d = e.def
-    local player = target(e, first, player2)
+    local player = target(e, ships)
     e.t = e.t + 1
     e.flash = math.max(0, e.flash - 1)
     if e.countdown < 1 then e.shoot_on = true else e.countdown = e.countdown - d.movespeed end

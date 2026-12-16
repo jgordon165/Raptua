@@ -30,7 +30,7 @@ function M.new()
   self.cool = 0
   self.flash = 0
   self.dead = false
-  self.input = util.p1      -- whose controls fly it (util.p2: co-op's second player)
+  self.input = util.p1      -- whose controls fly it (util.players[n]: co-op player n)
   return self
 end
 

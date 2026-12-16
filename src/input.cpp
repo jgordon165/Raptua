@@ -73,9 +73,13 @@ void Input::pad_take(const std::vector<std::string>& buttons) {
 #ifndef RAPTUA_XENON_LAYOUT
 // 1 for the first controller, 2 for the second (by SDL joystick instance).
 int Input::pad_index(SDL_JoystickID id) const {
-    if (pad2_ && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad2_)) == id) return 2;
+    for (int n = 2; n <= 4; ++n)
+        if (more_pads_[n] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(more_pads_[n])) == id) return n;
     return 1;
 }
+
+// "pad_" for the first controller, "pad2_".."pad4_" for co-op's others.
+static std::string pad_prefix(int n) { return n <= 1 ? "pad_" : "pad" + std::to_string(n) + "_"; }
 #endif
 
 void Input::begin_frame() {
@@ -122,27 +126,32 @@ void Input::event(const SDL_Event& e) {
 #ifndef RAPTUA_XENON_LAYOUT
     // (The Xbox 360's SDL has no game-controller module: its pad arrives as
     // keyboard keys instead, platform/xenon/sdl/SDL_xenon_video.c.)
-    // Two controllers: the first is "pad_...", a second (co-op's player
-    // two) "pad2_...".
+    // Up to four controllers: the first is "pad_...", the others (co-op's
+    // players two to four) "pad2_".."pad4_", in the order they arrive.
     case SDL_CONTROLLERDEVICEADDED:
-        if (!pad_) pad_ = SDL_GameControllerOpen(e.cdevice.which);
-        else if (!pad2_) pad2_ = SDL_GameControllerOpen(e.cdevice.which);
+        if (!pad_) { pad_ = SDL_GameControllerOpen(e.cdevice.which); break; }
+        for (int n = 2; n <= 4; ++n)
+            if (!more_pads_[n]) { more_pads_[n] = SDL_GameControllerOpen(e.cdevice.which); break; }
         break;
     case SDL_CONTROLLERDEVICEREMOVED:
         if (pad_ && SDL_GameControllerGetAttached(pad_) == SDL_FALSE) { SDL_GameControllerClose(pad_); pad_ = nullptr; }
-        if (pad2_ && SDL_GameControllerGetAttached(pad2_) == SDL_FALSE) { SDL_GameControllerClose(pad2_); pad2_ = nullptr; }
+        for (int n = 2; n <= 4; ++n)
+            if (more_pads_[n] && SDL_GameControllerGetAttached(more_pads_[n]) == SDL_FALSE) {
+                SDL_GameControllerClose(more_pads_[n]);
+                more_pads_[n] = nullptr;
+            }
         break;
     case SDL_CONTROLLERBUTTONDOWN:
     case SDL_CONTROLLERBUTTONUP: {
-        const char* pre = pad_index(e.cbutton.which) == 2 ? "pad2_" : "pad_";
-        set(std::string(pre) + SDL_GameControllerGetStringForButton(SDL_GameControllerButton(e.cbutton.button)),
+        const std::string pre = pad_prefix(pad_index(e.cbutton.which));
+        set(pre + SDL_GameControllerGetStringForButton(SDL_GameControllerButton(e.cbutton.button)),
             e.type == SDL_CONTROLLERBUTTONDOWN);
         break;
     }
     case SDL_CONTROLLERAXISMOTION: {
         const int dead = 12000;
         int v = e.caxis.value;
-        const std::string pre = pad_index(e.caxis.which) == 2 ? "pad2_" : "pad_";
+        const std::string pre = pad_prefix(pad_index(e.caxis.which));
         if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) { set(pre + "stick_left", v < -dead); set(pre + "stick_right", v > dead); }
         if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) { set(pre + "stick_up", v < -dead); set(pre + "stick_down", v > dead); }
         if (e.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) set(pre + "trigger_right", v > dead);
