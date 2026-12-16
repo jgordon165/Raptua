@@ -1,6 +1,6 @@
 -- Co-op ship colours (the port's own): picked for each player when a
--- two-player campaign starts (scenes/register.lua), kept on the pilot as
--- `colors = { player one's, player two's }`.
+-- co-op campaign starts (scenes/register.lua), kept on the pilot as
+-- `colors = { player one's, player two's, .. }` (up to four).
 --
 -- The ship picture is left as it is; drawing it through a colour table
 -- turns its red paint (the palette's saturated reds) to the chosen hue at
@@ -17,7 +17,7 @@ M.LIST = {
   { name = "CYAN", hue = 185 },
   { name = "SILVER", grey = true },
 }
-M.DEFAULT = { 1, 2 }   -- red and blue
+M.DEFAULT = { 1, 2, 3, 4 }   -- red, blue, green, gold
 
 local function hsv(r, g, b)
   r, g, b = r / 255, g / 255, b / 255
@@ -93,10 +93,15 @@ function M.swatch(n)
   return util.color(rgb(c.hue or 0, 0.85, 0.95))
 end
 
--- Step a player's colour, skipping the other player's.
-function M.step(n, dir, other)
+-- Step a player's colour, skipping those taken: `taken` a colour number
+-- or a set { [colour] = true } (the other players').
+function M.step(n, dir, taken)
   local k = #M.LIST
-  repeat n = (n - 1 + dir) % k + 1 until n ~= other
+  if type(taken) ~= "table" then taken = { [taken or 0] = true } end
+  for _ = 1, k do
+    n = (n - 1 + dir) % k + 1
+    if not taken[n] then return n end
+  end
   return n
 end
 

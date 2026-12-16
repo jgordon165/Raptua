@@ -45,7 +45,8 @@ private:
     SDL_GameController* pad_ = nullptr;
     unsigned pad_now_ = 0, pad_prev_ = 0;
     unsigned port_now_[4] = {0, 0, 0, 0}, port_prev_[4] = {0, 0, 0, 0};
-    SDL_GameController* pad2_ = nullptr;   // a second controller (co-op): "pad2_..." names
+    // Controllers 2..4 (co-op): "pad2_...".."pad4_..." names; slot 0 unused.
+    SDL_GameController* more_pads_[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
     void set(const std::string& n, bool down);
 };
 

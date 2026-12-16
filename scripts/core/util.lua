@@ -75,37 +75,44 @@ function M.pressed(action)
   return false
 end
 
--- Co-op's second player (Options > ADVANCED > TWO PLAYERS): the second
--- controller, with the same button mapping as player one's. On the Xbox 360
--- its own pad's buttons (port 2); elsewhere SDL's second game controller
--- ("pad2_...", with the first controller's fixed buttons).
-local P2_SDL = {
-  left = { "pad2_dpleft", "pad2_stick_left" }, right = { "pad2_dpright", "pad2_stick_right" },
-  up = { "pad2_dpup", "pad2_stick_up" }, down = { "pad2_dpdown", "pad2_stick_down" },
-  fire = { "pad2_a", "pad2_trigger_right" }, special = { "pad2_b" }, bomb = { "pad2_y" },
+-- Co-op's players two to four (Options > ADVANCED > CO-OP PLAYERS): the
+-- second to fourth controllers, with the same button mapping as player
+-- one's. On the Xbox 360 each one's own pad's buttons (ports 2-4); elsewhere
+-- SDL's second to fourth game controllers ("pad2_".."pad4_", with the first
+-- controller's fixed buttons).
+local SDL_BUTTONS = {
+  left = { "dpleft", "stick_left" }, right = { "dpright", "stick_right" },
+  up = { "dpup", "stick_up" }, down = { "dpdown", "stick_down" },
+  fire = { "a", "trigger_right" }, special = { "b" }, bomb = { "y" },
 }
-local P2_DIR = { left = "LEFT", right = "RIGHT", up = "UP", down = "DOWN" }
+local PAD_DIR = { left = "LEFT", right = "RIGHT", up = "UP", down = "DOWN" }
 
-M.p2 = {}
-function M.p2.held(action)
-  if XENON then
-    if P2_DIR[action] then return rap.pad_held(P2_DIR[action], 2) end
-    return rap.pad_held(button(action), 2)
+local function pad_player(n)
+  local pre = ("pad%d_"):format(n)
+  local function any(fn, action)
+    for _, b in ipairs(SDL_BUTTONS[action] or {}) do if fn(pre .. b) then return true end end
+    return false
   end
-  for _, n in ipairs(P2_SDL[action] or {}) do if rap.held(n) then return true end end
-  return false
-end
-function M.p2.pressed(action)
-  if XENON then
-    if P2_DIR[action] then return rap.pad_pressed(P2_DIR[action], 2) end
-    return rap.pad_pressed(button(action), 2)
-  end
-  for _, n in ipairs(P2_SDL[action] or {}) do if rap.pressed(n) then return true end end
-  return false
+  return {
+    n = n,
+    held = function(action)
+      if XENON then return rap.pad_held(PAD_DIR[action] or button(action), n) end
+      return any(rap.held, action)
+    end,
+    pressed = function(action)
+      if XENON then return rap.pad_pressed(PAD_DIR[action] or button(action), n) end
+      return any(rap.pressed, action)
+    end,
+  }
 end
 
--- Player one's input, as an object like M.p2 (game/player.lua takes either).
-M.p1 = { held = function(a) return M.held(a) end, pressed = function(a) return M.pressed(a) end }
+-- M.players[n]: player n's input (game/player.lua takes any of them).
+M.players = { nil, pad_player(2), pad_player(3), pad_player(4) }
+M.p2 = M.players[2]
+
+-- Player one's input: keyboard, mouse and the first controller.
+M.p1 = { n = 1, held = function(a) return M.held(a) end, pressed = function(a) return M.pressed(a) end }
+M.players[1] = M.p1
 
 -- In a mission (scenes/play.lua): the 360's bound buttons stop also being
 -- the keys they stand for in menus. take(false) gives them back.

@@ -97,9 +97,10 @@ local function apply(self, player, n)
   self.message_t = 70
 end
 
--- player2: co-op's second ship, which picks things up too (for the shared
--- ship stores: scenes/play.lua shares the items table).
-function M:update(scroll, player, player2)
+-- ships: the player's ship, or co-op's list; any of them picks things up
+-- (for the shared ship stores: scenes/play.lua shares the items table).
+function M:update(scroll, ships)
+  if ships.x then ships = { ships } end
   self.message_t = math.max(0, self.message_t - 1)
   local j = 1
   for i = 1, #self.list do
@@ -107,7 +108,7 @@ function M:update(scroll, player, player2)
     b.t = b.t + 1
     b.y = b.y + scroll
     local keep = b.y < rap.H + 8
-    for _, pl in ipairs({ player, player2 }) do
+    for _, pl in ipairs(ships) do
       if keep and not pl.dead then
         local px, py, pw, ph = pl:box()
         if util.overlap(px, py, pw, ph, b.x, b.y, b.w, b.h) then

@@ -6,7 +6,7 @@
 -- The original waits for at least 3 (23.3 fps, its ceiling on a fast PC);
 -- on slower PCs a frame took 4 or 5 (17.5 / 14 fps) and the whole game ran
 -- slower, as nothing scales movement by frame time.
-local M = { music = 90, sound = 100, detail = true, cadence = 4, smooth = false, tempo = 100, coop = false,
+local M = { music = 90, sound = 100, detail = true, cadence = 4, smooth = false, tempo = 100, coop = false, coop_max = 2,
             keys = {}, pad = {} }   -- bindings: game/controls.lua
 M.CADENCES = { 3, 4, 5 }
 -- Music tempo, percent of the original's (Options > ADVANCED > MUSIC TEMPO).
@@ -46,6 +46,7 @@ function M.load()
         M.sound = math.floor((tonumber(t.sound) or 8) * 127 / 10)
       end
       if not M.TEMPOS_SET[M.tempo] then M.tempo = 100 end
+      M.coop_max = math.max(2, math.min(4, math.floor(M.coop_max)))
       M.music = math.max(0, math.min(127, M.music))
       M.sound = math.max(0, math.min(127, M.sound))
     end
@@ -66,8 +67,24 @@ local function binds(t)
 end
 
 function M.save()
-  rap.save_file(FILE, ("return { version = 2, music = %d, sound = %d, detail = %s, cadence = %d, smooth = %s, tempo = %d, coop = %s,\n  keys = %s,\n  pad = %s }\n")
-    :format(M.music, M.sound, tostring(M.detail), M.cadence, tostring(M.smooth), M.tempo, tostring(M.coop), binds(M.keys), binds(M.pad)))
+  rap.save_file(FILE, ("return { version = 2, music = %d, sound = %d, detail = %s, cadence = %d, smooth = %s, tempo = %d, coop = %s, coop_max = %d,\n  keys = %s,\n  pad = %s }\n")
+    :format(M.music, M.sound, tostring(M.detail), M.cadence, tostring(M.smooth), M.tempo, tostring(M.coop), M.coop_max, binds(M.keys), binds(M.pad)))
+end
+
+-- Co-op (Options > ADVANCED > CO-OP PLAYERS): OFF, then up to 2, 3 or 4
+-- players; d steps through them, and saves.
+function M.cycle_coop(d)
+  local i = M.coop and M.coop_max - 1 or 0          -- 0 off, 1..3 = up to 2..4
+  i = (i + d) % 4
+  M.coop = i > 0
+  if M.coop then M.coop_max = i + 1 end
+  M.save()
+end
+
+-- How many ships a campaign started for `players` flies now (co-op off: one).
+function M.ships_for(players)
+  if not M.coop then return 1 end
+  return math.max(1, math.min(players or 1, M.coop_max))
 end
 
 -- Cycle the game speed through 3/4/5 retraces per frame and save.

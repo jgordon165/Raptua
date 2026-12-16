@@ -34,6 +34,10 @@ function M.enter(arg)
   M.player = arg.player or Player.new()
   if M.pilot then pilot.equip(M.pilot, M.player) end
   M.player.shield, M.player.dead = math.max(M.player.shield, 100), false
+  -- A ship carried on from the last wave (no pilot: --autoplay) starts over
+  -- at the bottom, not still flying off the top.
+  M.player.flyoff, M.player.boomed = nil, nil
+  M.player.x, M.player.y = rap.W / 2 - M.player.w / 2, rap.H - M.player.h - 16
   local lv, err = Level.new(("MAP%dG%d_MAP"):format(M.map, M.sector), M.secret)
   if not lv then io.stderr:write(err, "\n"); scenes.switch(require("scenes.mainmenu")); return end
   M.level = lv
@@ -41,32 +45,45 @@ function M.enter(arg)
   M.enemies = Enemies.new("SPRITE1_ITM", M.difficulty)
   M.bonus = Bonus.new()
   M.weapons = Weapons.new()
-  M.p2, M.weapons2 = nil, nil
+  M.player.weapons = M.weapons
+  M.ships = { M.player }
   util.pad_port = 0
-  -- Co-op (Options > ADVANCED > TWO PLAYERS): a second ship on the same
-  -- pilot. It shares the ship's stores (the same items table: weapons,
+  -- Co-op (Options > ADVANCED > CO-OP PLAYERS): up to four ships on the same
+  -- pilot. They share the ship's stores (the same items table: weapons,
   -- specials and megabombs) and the pilot's money; each ship has its own
   -- shield and its own guns. Player shots only ever hit enemies, so the
   -- ships can't hurt each other, and they are kept from overlapping.
-  -- A pilot flies two ships if its campaign was started for two players
-  -- (scenes/register.lua), each in the colour picked then.
+  -- A pilot flies as many ships as its campaign was started for
+  -- (scenes/register.lua; no more than the setting allows now), each in the
+  -- colour picked then.
   local shipcolors = require("game.shipcolors")
   shipcolors.reset()
   M.player.color, M.player.tag = nil, nil
-  local two = settings.coop and not M.demo
-  if M.pilot then two = two and M.pilot.players == 2 end
-  if two then
+  local n = 1
+  if not M.demo then
+    if M.pilot then n = settings.ships_for(M.pilot.players)
+    elseif settings.coop then n = settings.coop_max end   -- --autoplay
+  end
+  if n > 1 then
     local colors = (M.pilot and M.pilot.colors) or shipcolors.DEFAULT
-    local pl, p2 = M.player, Player.new()
-    p2.input = util.p2
-    p2.items, p2.special, p2.money = pl.items, pl.special, 0
-    pl.color, p2.color = colors[1], colors[2]
-    pl.tag, p2.tag = shipcolors.swatch(colors[1]), shipcolors.swatch(colors[2])
-    pl.x, p2.x = pl.x - 28, pl.x + 28
-    p2.autofire = arg.autofire   -- --autoplay: both ships fire and can't die
-    M.p2, M.weapons2 = p2, Weapons.new()
-    -- The 360: player two's pad is only player two's. It makes no keys,
-    -- and player one's fire, special and megabomb read the first pad alone.
+    local pl = M.player
+    for i = 2, n do
+      local s = Player.new()
+      s.input = util.players[i]
+      s.items, s.special, s.money = pl.items, pl.special, 0
+      s.autofire = arg.autofire   -- --autoplay: every ship fires and can't die
+      s.weapons = Weapons.new()
+      M.ships[i] = s
+    end
+    -- Side by side across the bottom, 40 pixels apart, player one leftmost.
+    local cx = pl.x
+    for i, s in ipairs(M.ships) do
+      local c = colors[i] or shipcolors.DEFAULT[i]
+      s.color, s.tag, s.number = c, shipcolors.swatch(c), i
+      s.x = cx + (i - (n + 1) / 2) * 40
+    end
+    -- The 360: players two to four's pads are only theirs. They make no
+    -- keys, and player one's fire, special and megabomb read the first pad.
     rap.pad_keys_first_only(true)
     util.pad_port = 1
   end
@@ -98,15 +115,18 @@ end
 
 function M.leave() rap.grab_mouse(false); rap.fade(1); rap.flash(0); util.take_pad(false); rap.pad_keys_first_only(false); util.pad_port = 0 end
 
--- The ships in play (one, or two in co-op).
-local function ships()
-  if M.p2 then return { M.player, M.p2 } end
-  return { M.player }
-end
+-- The ships in play (one, or up to four in co-op).
+local function ships() return M.ships end
 
 -- Every ship is down.
 local function lost()
-  return M.player.dead and (not M.p2 or M.p2.dead)
+  for _, s in ipairs(M.ships) do if not s.dead then return false end end
+  return true
+end
+
+-- The first ship still flying (player one's if it is), or nil.
+local function first_alive()
+  for _, s in ipairs(M.ships) do if not s.dead then return s end end
 end
 
 -- ---- megabomb -----------------------------------------------------------------
@@ -242,12 +262,15 @@ function M.update()
       return best
     end
   end
-  local p2 = M.p2
+  local many = #M.ships > 1
   for _, s in ipairs(ships()) do
     s._px, s._py = s.x, s.y     -- for smooth motion: the ships move every tick
     s:update()
   end
-  if p2 then Player.separate(pl, p2) end
+  -- Co-op: no two ships overlap.
+  for i = 1, #M.ships - 1 do
+    for j = i + 1, #M.ships do Player.separate(M.ships[i], M.ships[j]) end
+  end
   -- Edge-triggered controls are read every tick so presses aren't lost.
   for _, s in ipairs(ships()) do buttons(s) end
 
@@ -272,10 +295,11 @@ function M.update()
       M.demo_bomb = r.bomb
       if r.fire then M.weapons:fire_all(pl, M.enemies) end
     else
-      if not pl.dead and not pl.flyoff and (util.held("fire") or pl.autofire) then M.weapons:fire_all(pl, M.enemies) end
-      if p2 and not p2.dead and not p2.flyoff and (p2.input.held("fire") or p2.autofire) then M.weapons2:fire_all(p2, M.enemies) end
+      for _, s in ipairs(M.ships) do
+        if not s.dead and not s.flyoff and (s.input.held("fire") or s.autofire) then s.weapons:fire_all(s, M.enemies) end
+      end
     end
-    M.enemies:step(scroll, pl, M.shots, p2)
+    M.enemies:step(scroll, M.ships, M.shots)
     -- The wave is won, as in the original, once the map's last enemy has
     -- appeared and every enemy is gone (the boss included): reaching the top
     -- of the map isn't enough. Then 60 game frames: for the last 40 the
@@ -290,8 +314,12 @@ function M.update()
           if not s.dead then
             if not s.flyoff then s.flyoff = true; if i == 1 or pl.dead then rap.play(M.snd_flyby, 1.0) end end
             -- Two ships line up side by side either side of the middle.
-            local mid = not p2 and 160 or (i == 1 and 160 - 20 or 160 + 20)
-            if p2 and (pl.dead or p2.dead) then mid = 160 end
+            -- The live ships line up side by side, 40 apart, about the middle.
+            local k, live = 0, 0
+            for m, o in ipairs(M.ships) do
+              if not o.dead then live = live + 1; if m <= i then k = k + 1 end end
+            end
+            local mid = 160 + (k - (live + 1) / 2) * 40
             local cx = s.x + s.w / 2
             s.x = s.x + (cx < mid - 8 and 8 or cx > mid + 8 and -8 or 0)
             s.y = s.y - 4
@@ -302,18 +330,22 @@ function M.update()
     -- A boss on screen (an enemy whose record names a song) keeps the boss
     -- sound going, as the original does.
     if M.enemies:boss_present() and not rap.sound_playing(M.snd_boss) then rap.play(M.snd_boss, 0.8) end
-    M.weapons:step(pl, M.enemies, M.shots, lv, M.bonus)
-    if p2 then M.weapons2:step(p2, M.enemies, M.shots, lv, M.bonus) end
+    for _, s in ipairs(M.ships) do s.weapons:step(s, M.enemies, M.shots, lv, M.bonus) end
     step_megabombs()
     M.shots:update(scroll)
-    M.bonus:update(scroll, pl, p2)
+    M.bonus:update(scroll, M.ships)
     for _, s in ipairs(ships()) do M.enemies:collide_player(s, M.shots) end
-    if p2 then
-      -- One purse: what player two earns goes to the pilot's (player one's) money.
-      pl.money, p2.money = pl.money + p2.money, 0
-      -- The first special picked up is selected on both ships.
-      if not pl.special then pl.special = p2.special end
-      if not p2.special then p2.special = pl.special end
+    if many then
+      -- One purse: what the other players earn goes to the pilot's (player
+      -- one's) money.
+      for i = 2, #M.ships do
+        local s = M.ships[i]
+        pl.money, s.money = pl.money + s.money, 0
+      end
+      -- The first special picked up is selected on every ship.
+      local sp = pl.special
+      for _, s in ipairs(M.ships) do sp = sp or s.special end
+      for _, s in ipairs(M.ships) do s.special = s.special or sp end
     end
     if M.autofire and rap.headless() and math.floor(lv.cam) % 400 == 0 and scroll > 0 then
       rap.screenshot(("autoplay_%05d.bmp"):format(math.floor(lv.cam)))
@@ -341,7 +373,7 @@ function M.update()
     M.end_t = 0
     if lost() then music.death() end
     if os.getenv("RAPTUA_TRACE") then
-      io.stderr:write(("wave %d %s (%d ship%s)\n"):format(M.map, lost() and "lost" or "won", #ships(), M.p2 and "s" or ""))
+      io.stderr:write(("wave %d %s (%d ship%s)\n"):format(M.map, lost() and "lost" or "won", #M.ships, #M.ships > 1 and "s" or ""))
     end
   end
   if M.end_t then
@@ -357,8 +389,9 @@ function M.update()
         -- and lands at the hangar (the landing movie first; the sector's
         -- end movie too after its last wave), as in the original.
         pilot.collect(M.pilot, pl)
-        if p2 and pl.dead then   -- co-op: player two brought the ship home
-          M.pilot.shield, M.pilot.super = p2.shield, p2.super
+        local home = first_alive()
+        if home and home ~= pl then   -- co-op: another player brought the ship home
+          M.pilot.shield, M.pilot.super = home.shield, home.super
         end
         pilot.wave_done(M.pilot, M.sector)
         local p, sector = M.pilot, M.sector
@@ -372,7 +405,8 @@ function M.update()
       else
         local nxt = M.map + 1
         if rap.find(("MAP%dG1_MAP"):format(nxt)) then
-          if p2 and pl.dead then pl.shield, pl.super = p2.shield, p2.super end
+          local home = first_alive()
+          if home and home ~= pl then pl.shield, pl.super = home.shield, home.super end
           pl.boomed = nil
           scenes.switch(M, { sector = M.sector, map = nxt, difficulty = M.difficulty, player = pl, autofire = M.autofire })
         else
@@ -385,20 +419,43 @@ function M.update()
   rap.fade(M.fade)
 end
 
+-- A ship's shield bar (and its phase shield beside it, when one is up), on
+-- the right edge (player one) or the left, from y, h pixels tall; in co-op
+-- the player's colour under it.
+local function shield_bar(s, right, y, h)
+  local x = right and rap.W - 9 or 3
+  local sx = right and rap.W - 15 or 9
+  local fill = math.floor(s.shield / 100 * (h - 2))
+  rap.rect(x, y, 6, h, util.color(30, 30, 30))
+  rap.rect(x + 1, y + h - 1 - fill, 4, fill, s.shield > 25 and util.color(60, 200, 80) or util.color(230, 50, 40))
+  if s.super > 0 then
+    local sh = math.floor(s.super / 100 * (h - 2))
+    rap.rect(sx, y, 4, h, util.color(30, 30, 30))
+    rap.rect(sx + 1, y + h - 1 - sh, 2, sh, util.color(90, 160, 255))
+  end
+  if #M.ships > 1 then rap.rect(x, y + h + 2, 6, 2, s.tag) end
+end
+
+-- Where each ship's bar goes: one or two ships full height (player one on
+-- the right, two on the left), three or four half height (one and four on
+-- the right, two and three on the left).
+local BARS = {
+  [1] = { { true, 10, 92 } },
+  [2] = { { true, 10, 92 }, { false, 10, 92 } },
+  [3] = { { true, 10, 44 }, { false, 10, 44 }, { false, 62, 44 } },
+  [4] = { { true, 10, 44 }, { false, 10, 44 }, { false, 62, 44 }, { true, 62, 44 } },
+}
+
 local function hud()
   local pl = M.player
-  -- Shield bar along the right edge, money top-left (as in the original HUD).
-  local h = math.floor(pl.shield * 0.9)
-  rap.rect(rap.W - 9, 10, 6, 92, util.color(30, 30, 30))
-  if M.p2 then rap.rect(rap.W - 9, 104, 6, 2, pl.tag) end   -- co-op: player one's colour
-  rap.rect(rap.W - 8, 11 + 90 - h, 4, h, pl.shield > 25 and util.color(60, 200, 80) or util.color(230, 50, 40))
+  -- Shield bars along the edges, money top-left (as in the original HUD).
+  local layout = BARS[#M.ships] or BARS[1]
+  for i, s in ipairs(M.ships) do
+    local b = layout[i]
+    if b then shield_bar(s, b[1], b[2], b[3]) end
+  end
   rap.text(M.font, ("$%d"):format(pl.money), 4, 2, util.color(255, 230, 90))
   rap.text(M.font, ("WAVE %d"):format(M.map), 4, rap.H - 10, util.color(150, 150, 150))
-  if pl.super > 0 then
-    local sh = math.floor(pl.super * 0.9)
-    rap.rect(rap.W - 15, 10, 4, 92, util.color(30, 30, 30))
-    rap.rect(rap.W - 14, 11 + 90 - sh, 2, sh, util.color(90, 160, 255))
-  end
   if pl:bombs() > 0 then
     rap.text(M.font, ("BOMBS %d"):format(pl:bombs()), rap.W - 60, rap.H - 10, util.color(255, 150, 40))
   end
@@ -407,22 +464,16 @@ local function hud()
     local w = rap.text_size(M.font, name)
     rap.text(M.font, name, (rap.W - w) // 2, rap.H - 20, util.color(140, 200, 255))   -- above WAVE / BOMBS
   end
-  local p2 = M.p2
-  if p2 then
-    -- Player two's shield along the left edge (its colour under it).
-    local h2 = math.floor(p2.shield * 0.9)
-    rap.rect(3, 12, 6, 92, util.color(30, 30, 30))
-    rap.rect(4, 13 + 90 - h2, 4, h2, p2.shield > 25 and util.color(60, 200, 80) or util.color(230, 50, 40))
-    rap.rect(3, 106, 6, 2, p2.tag)
-    if p2.super > 0 then
-      local sh = math.floor(p2.super * 0.9)
-      rap.rect(9, 12, 4, 92, util.color(30, 30, 30))
-      rap.rect(10, 13 + 90 - sh, 2, sh, util.color(90, 160, 255))
-    end
-    if p2.special and p2.special ~= pl.special then
-      local name = Weapons.LIB[p2.special].name
+  -- Co-op: another player's special, when it isn't player one's, above
+  -- that, in the player's colour.
+  local y = rap.H - 30
+  for i = 2, #M.ships do
+    local s = M.ships[i]
+    if not s.dead and s.special and s.special ~= pl.special then
+      local name = Weapons.LIB[s.special].name
       local w = rap.text_size(M.font, name)
-      rap.text(M.font, name, (rap.W - w) // 2, rap.H - 30, p2.tag)
+      rap.text(M.font, name, (rap.W - w) // 2, y, s.tag)
+      y = y - 10
     end
   end
   M.bonus:draw_message(M.font)
@@ -433,8 +484,8 @@ function M.moving()
   local w = M.weapons
   local t = { M.enemies.list, M.shots.player, M.shots.enemy, M.shots.fx, M.bonus.list,
               w.shots or {}, w.puffs or {}, w.smoke or {}, M.megas }
-  local w2 = M.weapons2
-  if w2 then
+  for i = 2, #M.ships do
+    local w2 = M.ships[i].weapons
     t[#t + 1] = w2.shots or {}; t[#t + 1] = w2.puffs or {}; t[#t + 1] = w2.smoke or {}
   end
   return t
@@ -480,12 +531,12 @@ function M.draw_scene()
   M.enemies:draw(false)
   M.player:draw()
   M.weapons:draw(M.player)
-  if M.p2 then M.p2:draw(); M.weapons2:draw(M.p2) end
+  for i = 2, #M.ships do M.ships[i]:draw(); M.ships[i].weapons:draw(M.ships[i]) end
   draw_megabombs()
   M.shots:draw()
   rap.clip()
   hud()
-  local msg = M.end_t and (lost() and (M.p2 and "SHIPS DESTROYED" or "SHIP DESTROYED") or "SECTOR CLEARED")
+  local msg = M.end_t and (lost() and (#M.ships > 1 and "SHIPS DESTROYED" or "SHIP DESTROYED") or "SECTOR CLEARED")
   if msg then
     -- One centred line per "\n", so long messages fit the 288-pixel playfield.
     local y = 88
